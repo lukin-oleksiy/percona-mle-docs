@@ -5,20 +5,19 @@ the ones a DBA sets, and how to size a server for MLE.
 
 ```sql
 SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_variables
- WHERE VARIABLE_NAME IN ('mle.worker', 'mle.languages', 'mle.memory_max', 'mle.pool_size', 'mle.max_workers')
+ WHERE VARIABLE_NAME IN ('mle.languages', 'mle.memory_max', 'mle.pool_size', 'mle.max_workers')
  ORDER BY VARIABLE_NAME;
 ```
 
 ```text
-+-----------------+------------------------+
-| VARIABLE_NAME   | VARIABLE_VALUE         |
-+-----------------+------------------------+
-| mle.languages   | JAVASCRIPT,PYTHON,JAVA |
-| mle.max_workers | 64                     |
-| mle.memory_max  | 2147483648             |
-| mle.pool_size   | 2                      |
-| mle.worker      | AUTO                   |
-+-----------------+------------------------+
++-----------------+-----------------------------------+
+| VARIABLE_NAME   | VARIABLE_VALUE                    |
++-----------------+-----------------------------------+
+| mle.languages   | JAVASCRIPT,PYTHON,JAVA,JS,CPYTHON |
+| mle.max_workers | 64                                |
+| mle.memory_max  | 2147483648                        |
+| mle.pool_size   | 2                                 |
++-----------------+-----------------------------------+
 ```
 
 ## How memory is used
@@ -95,13 +94,17 @@ SET GLOBAL mle.pool_size = DEFAULT;
 +------------------------+
 ```
 
-## Choosing the build
+## Which worker runs a routine
 
-`mle.worker` (read-only; set it in the configuration file) selects the build when both are installed:
+A routine's `LANGUAGE` picks its worker; a session holds one worker of each kind it uses:
 
-- `AUTO` (default): the JVM build when it is installed, else the native one.
-- `JVM`: JavaScript, Python and Java, and every language calling the others.
-- `NATIVE`: Python only, with about half the memory per worker and ten times faster worker start.
+- `JAVASCRIPT`, `PYTHON`, `JAVA`: the JVM worker (GraalVM): the three languages calling each other, the helper
+  library ([statistics](statistics.md), [vectors](vectors.md)).
+- `CPYTHON`: the CPython worker (the distribution's Python with numpy): about a tenth of the memory, a much faster
+  start.
+- `JS`: the V8 worker, when `lang_router.language_map` sends `JS` to MLE.
+
+`mle.languages` lists the languages this server runs.
 
 See [Install](../install/index.md) for the packages.
 
@@ -111,6 +114,7 @@ See [Install](../install/index.md) for the packages.
 |---|---|---|
 | `mle.console` | `OFF` | per session: `WARNINGS` adds what routines print to the statement's warnings (see [Debugging routines](../debugging/index.md)) |
 | `mle.vector_threads` | 4 | threads the vector helper may use in one call |
+| `mle.vector_cache_max`, `mle.vector_cache_idle_ms` | a quarter of `mle.heap_max`, 30 minutes | vector sets kept between calls (see [Vectors](vectors.md#keeping-a-set-between-calls)): per worker, so with many sessions it adds up |
 | `mle.interrupt_grace_ms` | 1000 | how long a killed routine has to stop before its worker is killed |
 | `mle.sql_result_max`, `mle.sql_statements_max` | 64 MB, 1024 | SQL from routines (see [SQL from routines](sql.md#limits)) |
 | `mle.package_dir` | `<mle.dir>/packages` | where `mle_package` installs third-party packages (read-only) |

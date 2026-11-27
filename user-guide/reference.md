@@ -7,7 +7,6 @@ sessions hold workers. Read-only ones are set in the configuration file (`loose-
 
 | Variable | Default | Kind | What |
 |---|---|---|---|
-| `mle.worker` | `AUTO` | read-only | the build that runs routines: `JVM`, `NATIVE` (Python only), `AUTO` (JVM if installed) |
 | `mle.languages` | `JAVASCRIPT,PYTHON,JAVA` | dynamic | the languages MLE runs |
 | `mle.memory_max` | 2 GB | dynamic, restarts | each worker's memory limit (cgroup `memory.max`); needs a delegated cgroup |
 | `mle.heap_max` | 512 MB | dynamic, restarts | each worker's Java heap |
@@ -15,6 +14,8 @@ sessions hold workers. Read-only ones are set in the configuration file (`loose-
 | `mle.pool_size` | 2 | dynamic, restarts | workers started in advance for new sessions |
 | `mle.pool_prewarm` | `vectors` | dynamic, restarts | what pool workers load while they wait: `none`, or a list of `python`, `numpy`, `vectors` |
 | `mle.vector_threads` | 4 | dynamic, restarts | threads the vector helper may use in one call (at most the number of CPUs) |
+| `mle.vector_cache_max` | -1 | dynamic, restarts | bytes of vector sets each JVM worker keeps between calls (`Vectors.cached`, `keep`); -1: a quarter of `mle.heap_max`; 0: no cache |
+| `mle.vector_cache_idle_ms` | 1800000 | dynamic, restarts | a kept vector set no call used for this long is forgotten; 0: kept for the session |
 | `mle.max_workers` | 64 | dynamic | workers held by sessions at a time (one per session and account) |
 | `mle.worker_cache_size` | 4 | dynamic | idle workers kept for the same account's later sessions; 0: none |
 | `mle.worker_cache_timeout` | 60 | dynamic | seconds a kept worker waits |

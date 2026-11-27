@@ -187,6 +187,79 @@ otherwise: its signs cannot tell near-identical vectors apart, so keep the float
 `oversample` (8 or more) when recall matters. How much it loses depends on the embeddings: compare
 `qset.nearest(...)` with `set.nearest(...)` on a sample of your own queries before you rely on it.
 
+## Keeping a set between calls
+
+A routine that searches a table loads its vectors on every call: 100,000 `VECTOR(768)` are 307 MB read through SQL
+before the first distance. A routine that a session calls again and again (an application with a connection pool,
+an agent asking several questions, a page that runs a search, MMR and grouping on the same items) can keep the set in
+its worker instead, under a name, and find it there on the next call. Nothing is kept unless a routine asks for it.
+
+| Method | Result |
+|---|---|
+| `Vectors.cached(name, sql, params...)` | the set kept under `name`, or the query's vectors loaded (as `load`) and kept |
+| `Vectors.cachedQuantized(name, type, sql, params...)` | the same for a quantized set (`loadQuantized`) |
+| `Vectors.keep(name, set)` | keeps a set made any way (a view, a quantized set, a projection), replacing what `name` held |
+| `Vectors.kept(name)` | the set kept under `name`, or null |
+| `Vectors.refresh(name)` | runs the set's query again and keeps the new set; null when `name` is not kept |
+| `Vectors.drop(name)`, `Vectors.dropAll()` | forget one set, or all |
+| `Vectors.expireAfter(name, idleMs)` | forget the set when no call has used it for this long (0: keep it for the session) |
+| `Vectors.cacheInfo()` | the kept sets (`CacheEntry`: schema, name, kind, rows, bytes, uses, idle time, expiry, query, state) |
+
+```sql
+CREATE PROCEDURE near_kept(IN q VECTOR(3), OUT r TEXT) READS SQL DATA LANGUAGE JAVASCRIPT AS $$
+  const Vectors = Java.type('com.percona.mle.api.Vectors')
+  const m = Vectors.cached('docs', 'SELECT id, emb FROM docs').nearest(q, 1, 'cosine')
+  const e = Array.from(Vectors.cacheInfo()).find(x => x.name() === 'docs')
+  r = `nearest ${m.id(0)}, calls that found the set kept: ${e.uses()}`
+$$;
+CALL near_kept(STRING_TO_VECTOR('[1, 0.2, 0]'), @r);
+CALL near_kept(STRING_TO_VECTOR('[0, 0.2, 0.9]'), @r);
+SELECT @r;
+```
+
+```text
++---------------------------------------------+
+| @r                                          |
++---------------------------------------------+
+| nearest 3, calls that found the set kept: 1 |
++---------------------------------------------+
+```
+
+What to know before you rely on it:
+
+- **A snapshot.** A kept set holds the rows as its query saw them: rows written after the load are not in it until
+  `refresh` (or `drop`). That includes what the load's transaction saw: rows of the session's own transaction, even
+  if it is rolled back later. Privileges are checked when the query runs: a `REVOKE`, or `SET ROLE NONE` after a
+  set was loaded under a role, does not empty the cache; dropping, refreshing or ending the session does.
+- **Names.** A name belongs to the calling routine's schema: routines of one schema (one application) share sets,
+  routines in other schemas never see them. One name, one query: the same name with another query, other
+  parameters (compared by value) or another kind is an error. `cached` loads again whenever the set is not kept,
+  so a routine works the same when the cache forgot it.
+- **Whose cache.** Each principal has its own worker, and each worker its own cache: a definer-rights routine and an
+  invoker-rights routine of the same definer, called by another account, keep separate sets, even in one session.
+  `drop` and `dropAll` reach only the cache of the worker the calling routine runs in. To manage the cache of a
+  definer-rights routine, ship a small routine of the same definer and schema:
+
+  ```sql
+  CREATE PROCEDURE drop_kept(IN name VARCHAR(64)) SQL SECURITY DEFINER LANGUAGE JAVASCRIPT AS $$
+    Java.type('com.percona.mle.api.Vectors').drop(name)
+  $$;
+  CALL drop_kept('docs');
+  ```
+- **How long.** The cache ends with the session (and so with `COM_CHANGE_USER`, and `SELECT mle_session_reset()`
+  empties every cache of the session); `mysql_reset_connection()` (connection pools between borrowers) does not
+  empty it: the next borrower of the connection, the same account, finds the sets. A set no call has used for
+  `mle.vector_cache_idle_ms` (default 30 minutes) is forgotten; `expireAfter` sets a set's own time.
+- **How much.** `mle.vector_cache_max` limits the bytes each worker keeps (default: a quarter of `mle.heap_max`,
+  128 MB with the default heap; 0: no cache). When a new set would pass it, the least recently used sets go first;
+  a set larger than the limit is returned and not kept (`cacheInfo` says so). A float set of 100,000 `VECTOR(768)`
+  (307 MB) needs `mle.heap_max` of 2 GB (a 512 MB cache), or keep it quantized: `int8` takes a quarter of that,
+  `binary` a thirtieth. The limit is per worker, and memory adds up: an application with 50 pooled connections
+  that each keep a 100 MB set holds 5 GB once every connection has run the routine, and nothing caps the server's
+  total. Keep large tables quantized, and let idle sets expire.
+- **Memory back.** After `drop`, `dropAll`, expiry or eviction free 64 MB (or empty the cache), the worker gives the
+  memory back to the system when it is next idle (a full GC, never during a call).
+
 ## Which tool for which job
 
 | Job | Best done by |
@@ -202,5 +275,6 @@ otherwise: its signs cannot tell near-identical vectors apart, so keep the float
 
 - `mle.vector_threads`: threads the helper library (vectors and statistics) may use for one call (default 4, at most
   the number of CPUs; 1: no threads). Results do not depend on it.
+- `mle.vector_cache_max`, `mle.vector_cache_idle_ms`: the sets a worker keeps between calls (above).
 - `mle.pool_prewarm`: what workers in the pool load before a session needs them; `vectors` (the default) makes the
   vector helper's first use fast, `numpy` imports numpy in advance.

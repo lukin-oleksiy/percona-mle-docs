@@ -28,6 +28,8 @@ duplicates, clusters, hybrid ranking, quantized vector sets.
 - **From SQL.** `Stats.load(sql)` and `Vectors.load(sql)` run a query and keep its columns or vectors in Java, so a
   routine works on many rows without copying them into the language. They run SQL, so they work in stored
   procedures, not in stored functions; the rows count towards `mle.sql_result_max`.
+- **Between calls.** Nothing is kept from one call to the next unless a routine asks for it: `Vectors.cached`,
+  `keep` and the rest keep vector sets in the worker for the session (see [Vectors](vectors.md#keeping-a-set-between-calls)).
 - **Memory.** Loaded data lives in the worker's Java heap (`mle.heap_max`, 512 MB by default): about 8 bytes per
   number, 3 KB per `VECTOR(768)` (4× less with an `int8` quantized set, 32× less with a `binary` one).
 
@@ -93,6 +95,17 @@ Vector similarity for routines: dot products, cosine similarity, Euclidean dista
 | `Vectors.pca(rows, k)` | The principal components of rows of vectors (`Pca`) |
 | `Vectors.load(sql, params)` | Runs a query and keeps its vectors in Java |
 | `Vectors.loadQuantized(type, sql, params)` | Runs a query as `load` and keeps its vectors quantized ('int8' or 'binary', `QuantizedSet`), each encoded as it arrives |
+| `Vectors.cached(name, sql, params)` | The set kept under name, or the query's vectors loaded (as `load`) and kept under name |
+| `Vectors.cachedQuantized(name, type, sql, params)` | `cached` for a quantized set (`loadQuantized`: 'int8' or 'binary', without the floats) |
+| `Vectors.keep(name, set)` | Keeps a set made any way (a view, a quantized set, a projection) under name, replacing what the name held; false when it was not kept (the cache off, or the set larger than the limit) |
+| `Vectors.kept(name)` | The set kept under name (a VectorSet or a QuantizedSet), or null |
+| `Vectors.refresh(name)` | Runs the query of the set kept under name again and keeps the new set (its idle time stays) |
+| `Vectors.drop(name)` | Forgets the set kept under name; false if there was none |
+| `Vectors.dropAll()` | Forgets every kept set of this worker (every schema) |
+| `Vectors.expireAfter(name, idleMs)` | The idle time after which the set kept under name is forgotten (0: never); false if it is not kept |
+| `Vectors.cacheInfo()` | The kept sets, least recently used first, then the last set that was not kept, with why |
+| `Vectors.cacheMax()` | The cache's limit in bytes (mle.vector_cache_max; 0: off) |
+| `Vectors.cacheBytes()` | The bytes kept now |
 | `Vectors.threads()` | The threads this worker's helper uses at most (mle.vector_threads, at most the CPUs) |
 
 ### VectorSet
@@ -132,6 +145,10 @@ Vectors read with `Vectors.load` and their ids (and labels), kept in Java (JavaS
 | `quantize(type)` | The set quantized (`QuantizedSet`) |
 | `pca(k)` | The principal components of the set's vectors (`Pca`) |
 | `project(pca)` | The set in the coordinates of a PCA's components (k dimensions each), same ids and labels |
+| `base()` | The set whose vectors this one shares |
+| `baseBytes()` | The bytes of the root set |
+| `ownBytes()` | A view's own arrays (references, ids, its indexes); 0 for a set that is its own root |
+| `rows()` |  |
 
 ### QuantizedSet
 
@@ -148,6 +165,10 @@ Vectors kept quantized: 'int8' (one byte per dimension and a scale per vector: 4
 | `id(i)` | The id of the vector at position i |
 | `label(i)` | The label of the vector at position i (the load query's third column), or null |
 | `indexOf(id)` | The position of the vector with this id, or -1 |
+| `base()` | The VectorSet whose floats this set rescores with, or null |
+| `baseBytes()` |  |
+| `ownBytes()` | The codes, scales, norms, ids and labels (not the floats a rescoring set shares with its VectorSet) |
+| `rows()` |  |
 | `nearest(query, k, metric[, oversample])` | The k vectors nearest to query |
 
 ### Matches
@@ -406,5 +427,24 @@ A t-test (`Stats.ttest1`, `Stats.ttestPaired`, `Stats.ttest`, `Stats.welch`), as
 | `difference()` | The difference the test is about |
 | `n1()` | The values used of the first (or only) column |
 | `n2()` | The values used of the second column (paired and one-sample tests: the same as n1) |
+
+### CacheEntry
+
+One set of the worker's vector cache (`Vectors.cacheInfo`): its schema and name, kind ('vectors', 'int8', 'binary'), rows and dimensions, the bytes it holds, when it was loaded, the calls that found it, its idle time and when it expires, its query (null: kept by keep()), and its state: 'kept', or why the last set that was not kept was not ('not kept: ... is more than mle.vector_cache_max'). JSON with `String(e)` / `str(e)`.
+
+| Method | |
+|---|---|
+| `schema()` | The schema the name belongs to (the calling routine's) |
+| `name()` |  |
+| `kind()` | 'vectors' (a VectorSet), 'int8' or 'binary' (a QuantizedSet) |
+| `rows()` |  |
+| `dimensions()` |  |
+| `bytes()` | The bytes the set holds (with the vectors it shares with other kept sets) |
+| `loadedAt()` | When it was loaded or kept (milliseconds since 1970) |
+| `uses()` | The calls that found it kept |
+| `idleMs()` | Its idle time in milliseconds (0: never expires) |
+| `expiresInMs()` | Milliseconds until it expires unless used (-1: never) |
+| `sql()` | The load query (null: kept by keep()) |
+| `state()` | 'kept', or why it was not kept |
 
 <!-- reference: end -->

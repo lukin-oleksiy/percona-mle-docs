@@ -17,7 +17,7 @@ SRC = os.path.join(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '../
                    'worker/src/main/java/com/percona/mle/api')
 PAGE = os.path.join(HERE, 'user-guide/helper-library.md')
 CLASSES = ['Vectors', 'VectorSet', 'QuantizedSet', 'Matches', 'Pairs', 'Groups', 'Clusters', 'Pca',
-           'Stats', 'Frame', 'Grouped', 'Summary', 'Histogram', 'Regression', 'LinearModel', 'TTest']
+           'Stats', 'Frame', 'Grouped', 'Summary', 'Histogram', 'Regression', 'LinearModel', 'TTest', 'CacheEntry']
 METHOD = re.compile(r'^  public\s+(static\s+)?([\w<>\[\], .]+?)\s+(\w+)\(([^)]*)\)\s*(\{|throws)')
 
 
