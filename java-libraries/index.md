@@ -5,7 +5,7 @@ languages: Java routines use its classes directly, and JavaScript and Python rou
 `Java.type(...)` and `java.type(...)`. This page covers installing jars, using them, choosing a library for numeric
 work, and the rules a library must follow to work well in MLE workers.
 
-Jars need the JVM build: the Python-only native build has no Java.
+Jars need the JVM worker: the CPython and V8 workers have no Java.
 
 ## Installing a library
 

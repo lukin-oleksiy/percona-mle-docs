@@ -136,6 +136,57 @@ CREATE PROCEDURE hybrid(IN words TEXT, IN q VECTOR(384), OUT r TEXT) READS SQL D
 $$;
 ```
 
+## Filtered search, groups, quantized sets
+
+On a set loaded once, a routine can search several ways without loading it again:
+
+| Method | Result |
+|---|---|
+| `set.filter(ids)`, `set.filter(mask)`, `set.exclude(ids)`, `set.withLabel(l1, l2, ...)` | a view of some of the vectors (nothing is copied): every search of the view looks at those only. Filtered search: the ids of a category, of a SQL query's or a full-text search's rows; `exclude` what a user has already seen |
+| `set.nearestGroups(query, groups, perGroup, metric)` | the best `perGroup` vectors of each of the best `groups` labels (a document, a seller): one chunk per document is the chunk-to-document roll-up of RAG search |
+| `Matches.fuse(k, lists, weights)` | reciprocal rank fusion with a weight per list |
+| `Matches.blend(lists, weights, normalizer)` | a weighted sum of scores normalized by `'minmax'` (the default), `'zscore'`, `'l2'` or `'dbsf'` (mean ± 3 std to [0, 1]) |
+| `set.quantize('int8' or 'binary')` | a `QuantizedSet` that keeps the floats: the scan reads the codes, the candidates are rescored with the floats (exact scores) |
+| `Vectors.loadQuantized(type, sql, params...)` | a `QuantizedSet` without the floats: 4 (`int8`) or 32 (`binary`) times less memory; approximate scores |
+| `qset.nearest(query, k, metric[, oversample])` | the k nearest: `int8` by cosine, dot or euclidean; `binary` by cosine (and dot with the floats), or `'hamming'` |
+| `set.pca(k)`, `set.project(pca)` | principal components; the set in their coordinates (a 2-D map, a smaller set) |
+
+```sql
+CREATE PROCEDURE nearest_but(IN q VECTOR(3), OUT r TEXT) READS SQL DATA LANGUAGE JAVASCRIPT AS $$
+  const Vectors = Java.type('com.percona.mle.api.Vectors')
+  const m = Vectors.load('SELECT id, emb FROM docs').exclude([2]).nearest(q, 2, 'cosine')
+  const ids = []
+  for (let i = 0; i < m.size(); i++) ids.push(`${m.id(i)} (${m.score(i).toFixed(3)})`)
+  r = ids.join(', ')
+$$;
+CALL nearest_but(STRING_TO_VECTOR('[1, 0.2, 0]'), @r);
+SELECT @r;
+```
+
+```text
++----------------------+
+| @r                   |
++----------------------+
+| 1 (0.996), 4 (0.145) |
++----------------------+
+```
+
+A quantized set trades accuracy for memory and speed. Measured on 100,000 `VECTOR(768)` (a laptop, 4 threads; the
+recall is of the 10 nearest by cosine, against the float search, on synthetic data of 1,000 tight clusters):
+
+| | Memory per vector | 10 nearest, one query | Recall@10 |
+|---|---:|---:|---:|
+| `VectorSet` (float) | 3,072 bytes | 5.4 ms | 1 |
+| `int8`, rescored with the floats (`set.quantize`) | 776 bytes more | 1.5 ms | 1.00 |
+| `int8`, codes only (`loadQuantized`) | 776 bytes | 1.5 ms | 0.995 |
+| `binary`, rescored with the floats | 100 bytes more | 0.34 ms | 0.78 |
+| `binary`, codes only | 100 bytes | 0.43 ms | 0.43 |
+
+`int8` is the safe choice: a quarter of the memory, scores within about 1 %. `binary` is for sets too large to keep
+otherwise: its signs cannot tell near-identical vectors apart, so keep the floats for rescoring when you can and raise
+`oversample` (8 or more) when recall matters. How much it loses depends on the embeddings: compare
+`qset.nearest(...)` with `set.nearest(...)` on a sample of your own queries before you rely on it.
+
 ## Which tool for which job
 
 | Job | Best done by |
@@ -149,7 +200,7 @@ $$;
 
 ## Settings
 
-- `mle.vector_threads`: threads the vector helper may use for one call (default 4, at most the number of CPUs; 1:
-  no threads).
+- `mle.vector_threads`: threads the helper library (vectors and statistics) may use for one call (default 4, at most
+  the number of CPUs; 1: no threads). Results do not depend on it.
 - `mle.pool_prewarm`: what workers in the pool load before a session needs them; `vectors` (the default) makes the
   vector helper's first use fast, `numpy` imports numpy in advance.
