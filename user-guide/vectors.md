@@ -232,9 +232,14 @@ What to know before you rely on it:
   if it is rolled back later. Privileges are checked when the query runs: a `REVOKE`, or `SET ROLE NONE` after a
   set was loaded under a role, does not empty the cache; dropping, refreshing or ending the session does.
 - **Names.** A name belongs to the calling routine's schema: routines of one schema (one application) share sets,
-  routines in other schemas never see them. One name, one query: the same name with another query, other
-  parameters (compared by value) or another kind is an error. `cached` loads again whenever the set is not kept,
+  and a routine in another schema using the same name gets its own set. Names keep applications apart, not
+  accounts: `cacheInfo` lists every set of the worker, whatever its schema. One name, one query: the same name with
+  another query, other parameters (compared by value, taken when the call is made: an array changed afterwards
+  does not change the kept query) or another kind is an error. `cached` loads again whenever the set is not kept,
   so a routine works the same when the cache forgot it.
+- **Threads.** A routine's own threads (parallel streams, an executor) may use kept sets. Loading runs SQL, and SQL
+  runs only on the routine's thread: call `cached` there first. A thread that asks for a set nobody has loaded
+  gets an error; one that asks while the routine's thread loads it waits for that load.
 - **Whose cache.** Each principal has its own worker, and each worker its own cache: a definer-rights routine and an
   invoker-rights routine of the same definer, called by another account, keep separate sets, even in one session.
   `drop` and `dropAll` reach only the cache of the worker the calling routine runs in. To manage the cache of a
@@ -251,14 +256,19 @@ What to know before you rely on it:
   empty it: the next borrower of the connection, the same account, finds the sets. A set no call has used for
   `mle.vector_cache_idle_ms` (default 30 minutes) is forgotten; `expireAfter` sets a set's own time.
 - **How much.** `mle.vector_cache_max` limits the bytes each worker keeps (default: a quarter of `mle.heap_max`,
-  128 MB with the default heap; 0: no cache). When a new set would pass it, the least recently used sets go first;
-  a set larger than the limit is returned and not kept (`cacheInfo` says so). A float set of 100,000 `VECTOR(768)`
+  128 MB with the default heap; 0: no cache; a value above the heap counts as the heap). When a new set would pass
+  it, the least recently used sets go first; a set larger than the limit is returned and not kept (`cacheInfo` says
+  so). Indexes a set builds when first used (cosine norms, a lookup by id) count from then on, and if they take the
+  cache over the limit, the least recently used sets go when the next call starts. A float set of 100,000 `VECTOR(768)`
   (307 MB) needs `mle.heap_max` of 2 GB (a 512 MB cache), or keep it quantized: `int8` takes a quarter of that,
   `binary` a thirtieth. The limit is per worker, and memory adds up: an application with 50 pooled connections
   that each keep a 100 MB set holds 5 GB once every connection has run the routine, and nothing caps the server's
   total. Keep large tables quantized, and let idle sets expire.
 - **Memory back.** After `drop`, `dropAll`, expiry or eviction free 64 MB (or empty the cache), the worker gives the
-  memory back to the system when it is next idle (a full GC, never during a call).
+  memory back to the system when it is next idle for a moment (a full GC, never during a call; a session that calls
+  back to back gets it at its first pause).
+- **When the heap runs out.** A call that exhausts the Java heap fails, and its worker is retired with its cache;
+  the next call loads its sets again. Kept sets take heap a call cannot use, so size `mle.heap_max` for both.
 
 ## Which tool for which job
 
