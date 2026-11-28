@@ -1,6 +1,6 @@
 # Limitations
 
-What MLE doesn't do (yet), and the edges to know about. MLE is a proof of concept.
+What MLE doesn't do (yet), and the edges to know about. MLE is an MVP.
 
 ## Platform
 
@@ -8,7 +8,8 @@ What MLE doesn't do (yet), and the edges to know about. MLE is a proof of concep
   systems Landlock must be enabled on the kernel command line.
 - **A per-worker memory limit needs a delegated cgroup** (systemd `Delegate=yes`, or a privileged container).
   Without it, workers have only the Java heap limit.
-- **The Python-only native build** runs Python routines only: no JavaScript, no Java, no npm packages or jars.
+- **The CPython worker** runs `LANGUAGE CPYTHON` routines only: they cannot call JavaScript or Java, use libraries
+  of other languages or the GraalVM-only helpers (the Java helper library runs in the JVM worker).
 
 ## Routines
 
@@ -52,18 +53,19 @@ What MLE doesn't do (yet), and the edges to know about. MLE is a proof of concep
 - **Warm-up:** a worker's first calls run before the JIT compiler has optimised them (seconds of CPU for heavy code).
   The pool and the per-account worker cache keep workers warm between sessions.
 - **A new JVM worker starts in about 2.5 s**; the pool (`mle.pool_size`) hides it for new sessions.
-- **Memory:** a JVM worker that uses Python and numpy needs about 0.6–0.8 GB; the native build about half (see
+- **Memory:** a JVM worker that uses Python and numpy needs about 0.5–0.6 GB; the CPython worker about 30 MB (see
   [Configuration and sizing](configuration.md)).
-- **numpy memory** is freed by Java's garbage collector, which the worker runs itself near `mle.memory_max`. On a host
-  whose CPUs are all busy, a loop that allocates large temporary arrays very fast can still pass the limit before
-  the collector frees them, and the worker is killed: leave headroom, or reuse arrays (`out=` arguments).
+- **numpy memory in GraalPy** is freed by Java's garbage collector, which the worker runs itself near
+  `mle.memory_max`; above 90 % of it the kernel slows the worker down until the collector catches up. On a host whose
+  CPUs are all busy, a loop that allocates large temporary arrays very fast runs several times slower there instead
+  of being killed: leave headroom, or reuse arrays (`out=` arguments). The CPython worker frees numpy memory at once.
 - **Python is single-threaded in a worker** (GraalPy's lock): calls between Python and the other languages are cheap,
   but don't run Python in parallel inside one call.
 
 ## Character sets
 
 - **utf8mb4 only.** Create and call routines from connections whose character set is utf8mb4 (the default of
-  MySQL's clients). Other client character sets are not supported in this proof of concept: a routine created from a
+  MySQL's clients). Other client character sets are not supported yet: a routine created from a
   `latin1` connection stores the non-ASCII text of its SQL statements wrongly, whoever calls it later. Tables and
   columns can use any character set: the server converts on the way in and out.
 - **Characters outside the Basic Multilingual Plane** (emoji, for example) in a routine's text give the server's

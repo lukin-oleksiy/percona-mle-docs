@@ -22,20 +22,23 @@ SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_variables
 
 ## How memory is used
 
-Each worker is a process of its own: one per session and account that calls routines, plus the idle workers MLE keeps
-ready. A worker's memory depends on the build and on what its routines load:
+Each worker is a process of its own: one per session, account and worker kind that calls routines, plus the idle
+workers MLE keeps ready. A worker's memory depends on its kind and on what its routines load:
 
-| | JVM build | Python-only native build |
-|---|---|---|
-| an idle worker in the pool, Python started (`pool_prewarm = python`) | about 330 MB | about 350 MB |
-| a worker after its first Python call | about 600 MB | about 360 MB |
-| after `import numpy` | about 770 MB | about 500 MB |
-| each of eight workers that use numpy (proportional share, PSS) | about 700 MB | about 300 MB |
-| a new worker, until its first call returns | about 2.5 s | about 0.25 s |
-| a session's first call, with a worker from the pool | about 10–15 ms | about 10 ms |
+| | one worker alone | each of eight at once | a new connection's first call: new worker / from the pool |
+|---|---:|---:|---:|
+| JVM worker, Java | 269 MB | 143 MB | 0.63 s / 53 ms |
+| JVM worker, JavaScript (GraalJS) | 325 MB | 210 MB | 0.71 s / 150 ms |
+| JVM worker, Python (GraalPy) | 576 MB | 425 MB | 2.1 s / 1.7 s |
+| JVM worker, Python with numpy | 590 MB | 510 MB | 4.1 s / 3.8 s |
+| CPython worker | 16 MB | 11 MB | 58 ms / 15 ms |
+| CPython worker with numpy | 31 MB | 22 MB | 228 ms / 188 ms |
+| V8 worker (`LANGUAGE JS`) | 38 MB | 10 MB | 30 ms / 9 ms |
 
-(Measured on an 8-core x86-64 laptop with Linux; the figures are resident memory unless noted. Routines that hold
-large data need more.)
+(Proportional set size, PSS: workers of one kind share their code. Measured with the repository's `perf/bench.py` on
+an 8-core x86-64 laptop with Linux, 27 Nov 2026. `mle.pool_prewarm` sets GraalJS, GraalPy or numpy up in pool
+workers, so that a session's first call does not wait for it: GraalJS then answers in about 20 ms. Routines that
+hold large data need more.)
 
 Peak memory is roughly:
 
@@ -53,8 +56,10 @@ Peak memory is roughly:
 | `mle.languages` | `JAVASCRIPT,PYTHON,JAVA` | the languages routines may use; a list in `my.cnf` with a name MLE does not know enables none (the error log says so) |
 
 - numpy's memory is freed by Java's garbage collector; when a call's memory grows, the worker makes it run a short
-  (young) collection (`mle_worker_memory_gcs`), never a long full one. A loop that allocates large temporary
-  arrays very fast can still pass the limit: leave headroom, or reuse arrays (`out=` arguments).
+  (young) collection (`mle_worker_memory_gcs`), and a full one only near the limit. Above 90 % of `mle.memory_max`
+  the kernel slows a JVM worker's allocations down (cgroup `memory.high`) until the collector catches up, instead
+  of killing the worker: on a host whose CPUs are all busy, a call that allocates large temporary arrays very fast
+  can take several times longer, but it is not killed for it. Leave headroom, or reuse arrays (`out=` arguments).
 - `mle.memory_max` needs a delegated cgroup (systemd `Delegate=yes` for mysqld's service, or a privileged container):
   without one, MLE logs a warning and workers have only the Java heap limit. `SHOW STATUS LIKE 'mle_cgroup'` says
   which is in effect.
