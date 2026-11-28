@@ -7,7 +7,6 @@ sessions hold workers. Read-only ones are set in the configuration file (`loose-
 
 | Variable | Default | Kind | What |
 |---|---|---|---|
-| `mle.worker` | `AUTO` | read-only | the build that runs routines: `JVM`, `NATIVE` (Python only), `AUTO` (JVM if installed) |
 | `mle.languages` | `JAVASCRIPT,PYTHON,JAVA` | dynamic | the languages MLE runs |
 | `mle.memory_max` | 2 GB | dynamic, restarts | each worker's memory limit (cgroup `memory.max`); needs a delegated cgroup |
 | `mle.heap_max` | 512 MB | dynamic, restarts | each worker's Java heap |
