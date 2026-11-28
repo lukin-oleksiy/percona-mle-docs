@@ -264,11 +264,14 @@ What to know before you rely on it:
   `binary` a thirtieth. The limit is per worker, and memory adds up: an application with 50 pooled connections
   that each keep a 100 MB set holds 5 GB once every connection has run the routine, and nothing caps the server's
   total. Keep large tables quantized, and let idle sets expire.
-- **Memory back.** After `drop`, `dropAll`, expiry or eviction free 64 MB (or empty the cache), the worker gives the
-  memory back to the system when it is next idle for a moment (a full GC, never during a call; a session that calls
-  back to back gets it at its first pause).
-- **When the heap runs out.** A call that exhausts the Java heap fails, and its worker is retired with its cache;
-  the next call loads its sets again. Kept sets take heap a call cannot use, so size `mle.heap_max` for both.
+- **Memory back.** After `drop`, `dropAll`, expiry or eviction free 64 MB (or empty a cache of at least 8 MB), the
+  worker gives the memory back to the system when it is next idle for a moment (a full GC, never during a call; a
+  session that calls back to back gets it at its first pause).
+- **When the heap runs short.** Kept sets give way to calls: before the Java heap would run out, the JVM drops them
+  (`cacheInfo` then shows "forgotten: the Java heap ran short"), the call goes on, and the next `cached` loads the
+  set again. A set nobody has used for a while can also go earlier than `mle.vector_cache_idle_ms` when the heap is
+  fairly full (the JVM drops idle sets first, after about a second per free MB). A call that exhausts the heap
+  even so fails, and its worker is retired with its cache.
 
 ## Which tool for which job
 
