@@ -77,7 +77,8 @@ SELECT vowels('Percona Server') AS vowels;
 | SQL type | Java type |
 |---|---|
 | `TINYINT`, `SMALLINT`, `MEDIUMINT`, `INT`, `YEAR` | `Integer` |
-| `INT UNSIGNED`, `BIGINT`, `BIT` | `Long` |
+| `INT UNSIGNED`, `BIGINT` | `Long` |
+| `BIT` | `Long`: all 64 bits (a `BIT(64)` value with the top bit set is a negative `Long`; `Long.toUnsignedString` shows it) |
 | `BIGINT UNSIGNED` | `java.math.BigInteger` |
 | `FLOAT` | `Float` |
 | `DOUBLE` | `Double` |
@@ -85,7 +86,8 @@ SELECT vowels('Percona Server') AS vowels;
 | `CHAR`, `VARCHAR`, `TEXT`, `ENUM`, `SET`, `JSON` | `String` |
 | `BINARY`, `VARBINARY`, `BLOB` | `byte[]` |
 | `DATE` | `java.time.LocalDate` |
-| `DATETIME`, `TIMESTAMP` | `java.time.LocalDateTime` |
+| `DATETIME` | `java.time.LocalDateTime` |
+| `TIMESTAMP` | `java.time.Instant` (an instant; MySQL shows it in the session's time zone) |
 | `TIME` | `java.time.Duration` |
 | `VECTOR` | `float[]` |
 
