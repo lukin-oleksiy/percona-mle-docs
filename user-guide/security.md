@@ -52,6 +52,20 @@ not write routines in any language.
 Each worker is a separate process, started by `mle_launcher` and locked down by the operating system before it runs
 any code:
 
+```mermaid
+flowchart LR
+  M["mysqld<br/>(another process)"] <-->|"shared memory,<br/>control socket"| WP
+  subgraph MAC["AppArmor or SELinux"]
+    subgraph CG["cgroup limits"]
+      subgraph LL["Landlock"]
+        subgraph SC["seccomp"]
+          WP["worker process:<br/>routines of<br/>one account"]
+        end
+      end
+    end
+  end
+```
+
 - **Files:** it can read only what it needs (MLE's files, the package directory, system libraries) and write
   nowhere. mysqld's data directory and plugin directory are hidden.
 - **Network and processes:** no sockets, no new processes or programs, no access to other processes' memory, no

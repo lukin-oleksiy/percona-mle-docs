@@ -56,7 +56,7 @@ ninja -C BUILD-mle
 3. **Language resources:** `Setup` extracts GraalPy's and GraalJS's resources into the build tree.
 4. **The numpy venv:** the GraalPy Maven plugin builds a virtual environment with numpy (`worker/python/pom.xml`).
 5. **The AOT cache:** a training run (`Train`) records the classes and profiles workers use at start, and the JDK
-   builds an AOT cache from it; workers start about twice as fast with it. It belongs to one JDK and one set of
+   builds an AOT cache from it: workers load the JDK's and their own classes from it instead of from the jars, and a new worker starts 20–45 % sooner (Java 0.48 → 0.38 s; with JavaScript 1.4 → 0.8 s; with Python 4.0 → 2.7 s; `mle_harness startup` with and without `--no-aot`, 29 Nov 2026). The cache works only with the JDK that made it: give the harness `--java-home <mle dir>/jdk`, not another JDK, or it runs without the cache. It belongs to one JDK and one set of
    jars and JVM options, so it is not installed: `mle_aot_cache` rebuilds it on the target (the packages run it).
    The JVM options it is built with must match `host/defaults.cc` (`-XX:+UseSerialGC -XX:-UseJVMCICompiler`).
 6. **The CPython worker** (`MLE_CPYTHON=ON`): the executable, its Python code (`worker/cpython/python`) and numpy

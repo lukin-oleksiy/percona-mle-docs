@@ -22,7 +22,7 @@ SELECT initials('ada  king lovelace') AS initials;
 +----------+
 ```
 
-The language is modern JavaScript (ECMAScript 2024): classes, arrow functions, destructuring, `Map`/`Set`,
+The language is modern JavaScript, ECMAScript 2024 and newer (`Object.groupBy`, iterator helpers and the `Set` methods of 2025 work in both GraalJS and V8): classes, arrow functions, destructuring, `Map`/`Set`,
 `BigInt`, regular expressions, `Intl` for locale-aware formatting, `JSON`. It is not Node.js: there is no `fs`,
 `process` or `http` (routines can't reach files or the network anyway). npm packages work when the DBA has
 installed them.

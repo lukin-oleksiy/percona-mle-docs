@@ -27,13 +27,13 @@ workers MLE keeps ready. A worker's memory depends on its kind and on what its r
 
 | | one worker alone | each of eight at once | a new connection's first call: new worker / from the pool |
 |---|---:|---:|---:|
-| JVM worker, Java | 271 MiB | 142 MiB | 0.63 s / 52 ms |
-| JVM worker, JavaScript (GraalJS) | 327 MiB | 207 MiB | 0.71 s / 150 ms |
-| JVM worker, Python (GraalPy) | 528 MiB | 429 MiB | 2.1 s / 1.7 s |
-| JVM worker, Python with numpy | 661 MiB | 505 MiB | 4.2 s / 3.8 s |
-| CPython worker | 16 MiB | 11 MiB | 58 ms / 16 ms |
-| CPython worker with numpy | 31 MiB | 22 MiB | 230 ms / 187 ms |
-| V8 worker (`LANGUAGE JS`) | 38 MiB | 10 MiB | 31 ms / 9 ms |
+| JVM worker, Java | 247 MiB | 140 MiB | 0.65 s / 54 ms |
+| JVM worker, JavaScript (GraalJS) | 309 MiB | 207 MiB | 0.74 s / 161 ms |
+| JVM worker, Python (GraalPy) | 519 MiB | 442 MiB | 2.2 s / 1.8 s |
+| JVM worker, Python with numpy | 587 MiB | 504 MiB | 4.4 s / 3.9 s |
+| CPython worker | 16 MiB | 11 MiB | 60 ms / 16 ms |
+| CPython worker with numpy | 31 MiB | 22 MiB | 237 ms / 192 ms |
+| V8 worker (`LANGUAGE JS`) | 38 MiB | 10 MiB | 30 ms / 8 ms |
 
 (Proportional set size, PSS: workers of one kind share their code. Measured with the repository's `perf/bench.py` on
 an 8-core x86-64 laptop with Linux, 29 Nov 2026. `mle.pool_prewarm` sets GraalJS, GraalPy or numpy up in pool
@@ -80,7 +80,7 @@ Peak memory is roughly:
 | `mle.worker_cache_size` | 4 | idle workers kept after a session ends, for the same account's next session: one total across accounts and kinds (when it is full, the oldest ends) |
 | `mle.worker_cache_timeout` | 60 | seconds a kept worker waits |
 
-- **The pool** hides the worker's start (for a JVM worker 0.6–0.7 s before its first Java or JavaScript call, about
+- **The pool** hides the worker's start (for a JVM worker 0.65–0.75 s before its first Java or JavaScript call, about
   2 s before its first Python call): a session's first call takes a waiting worker.
 - **`pool_prewarm`:** `js` sets JavaScript up (about 20 MB more per worker), `python` starts Python (a session's
   first Python call is then fast, at about 355 MB more per idle JVM worker), `numpy` also imports numpy, `vectors`

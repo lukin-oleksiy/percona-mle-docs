@@ -37,3 +37,12 @@ nav:
       - Extending MLE: developer-guide/extending.md
       - Diagnostics and profiling: developer-guide/diagnostics.md
 docs_dir: .
+theme:
+  name: material
+markdown_extensions:
+  - tables
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format

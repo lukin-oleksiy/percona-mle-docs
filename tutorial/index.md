@@ -63,6 +63,19 @@ The image has all three kinds of MLE worker, and a routine's `LANGUAGE` chooses 
 `CPYTHON` runs Python in the CPython worker and `JS` runs JavaScript in the V8 worker, two small workers with one
 language each (step 3 shows them).
 
+```mermaid
+flowchart LR
+  C(["mysql client"]) -->|SQL| S
+  subgraph D["the mysql container"]
+    S["mysqld with component_mle"] <--> L["mle_launcher"]
+    S <-->|"shared memory"| W1["JVM worker<br/>JAVASCRIPT, PYTHON, JAVA"]
+    S <--> W2["CPython worker<br/>CPYTHON"]
+    S <--> W3["V8 worker<br/>JS"]
+  end
+```
+
+Each session gets its own workers; they are separate processes, locked down, never inside mysqld.
+
 ## 2. A first function in JavaScript
 
 A routine in another language is an ordinary `CREATE FUNCTION` or `CREATE PROCEDURE` with `LANGUAGE` and a body

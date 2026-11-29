@@ -5,6 +5,22 @@ in the caller's session: the same transaction, locks, temporary tables and sessi
 the account the routine runs as (its definer, or the caller with `SQL SECURITY INVOKER`). Functions can't run SQL (the
 server refuses statements in functions and triggers).
 
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant S as mysqld (your session)
+  participant W as Worker
+  C->>S: CALL report(2026)
+  S->>W: CALL report, its arguments
+  W->>S: SQL: SELECT ... WHERE year = ?
+  Note over S: runs in your session and transaction,<br/>with the routine's privileges
+  S->>W: rows, first batch
+  W->>S: FETCH (the routine reads on)
+  S->>W: rows, next batch
+  W->>S: RESULT: OUT values, console output
+  S->>C: OK, or the result sets passed to the client
+```
+
 The API is the same in the three languages, in each language's style:
 
 | | JavaScript | Python | Java |

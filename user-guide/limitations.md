@@ -51,13 +51,13 @@ What MLE doesn't do (yet), and the edges to know about. MLE is an MVP.
 
 ## Performance
 
-- **A call costs about 1.2–1.3 µs** (a stored SQL function: about 1.1). It doesn't matter for a call that does real
+- **A call costs about 1.2–1.3 µs** (a stored SQL function: about 1.1; js_lang inside mysqld about 1.2). It doesn't matter for a call that does real
   work; for a trivial function called on millions of rows, SQL is cheaper.
 - **Warm-up:** a worker's first calls run before the JIT compiler has optimised them (seconds of CPU for heavy code).
   The pool and the per-account worker cache keep workers warm between sessions. A session's first call of a
   JavaScript or Python routine compiles it, even in a worker from the cache (for a 600-line routine about 100 ms in
   GraalPy, 11 ms in CPython, 5 ms in GraalJS); Java routines stay compiled in a kept worker (up to 64).
-- **A new JVM worker answers its first call in 0.6–0.7 s** (Java, JavaScript; about 2 s for Python); the pool
+- **A new JVM worker answers its first call in 0.65–0.75 s** (Java, JavaScript; about 2 s for Python); the pool
   (`mle.pool_size`) hides it for new sessions.
 - **Memory:** a JVM worker that uses Python and numpy needs about 0.5–0.7 GB; the CPython worker about 30 MB (see
   [Configuration and sizing](configuration.md)).

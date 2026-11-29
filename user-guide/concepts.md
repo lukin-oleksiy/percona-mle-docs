@@ -123,6 +123,22 @@ Third-party packages (npm, PyPI, Maven) are installed by the DBA with `mle_packa
 Routines don't run inside mysqld. They run in **workers**: separate processes, sandboxed by the operating system,
 that MLE starts and stops.
 
+```mermaid
+flowchart LR
+  C([Client]) -->|"CALL p()"| R
+  subgraph S["mysqld"]
+    R["language router"] --> M["component_mle<br/>sessions, SQL from routines"]
+  end
+  M -->|"asks for workers"| L["mle_launcher<br/>starts and sandboxes them"]
+  subgraph W["workers: one per session, account and kind"]
+    J["JVM worker<br/>JAVASCRIPT, PYTHON, JAVA"]
+    P["CPython worker<br/>CPYTHON"]
+    V["V8 worker<br/>JS"]
+  end
+  L -.-> J & P & V
+  M <-->|"shared memory"| J & P & V
+```
+
 - **A worker per session, account and worker kind.** A session gets a worker when it first calls a routine, for the
   account the routine runs as: its definer, or the caller with `SQL SECURITY INVOKER`. Routines of different accounts
   never share a worker, so one account's code can't see another's data. An `SQL SECURITY INVOKER` routine that
@@ -137,6 +153,27 @@ that MLE starts and stops.
   other sessions go on.
 
 ## What lives how long
+
+A worker outlives the call that started it: it waits in a pool before its first session, and after the session it
+may wait, reset, for the same account's next one.
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  state "In the pool" as Pool
+  state "Held by a session" as Held
+  state "Kept in the worker cache" as Cache
+  [*] --> Pool: started, pre-warmed<br/>(mle.pool_prewarm)
+  [*] --> Held: pool empty,<br/>the session waits
+  Pool --> Held: a session's first call<br/>of this kind
+  Held --> Cache: the session ends<br/>(RESET: its routines go)
+  Cache --> Held: a later session<br/>of the same account
+  Cache --> [*]: timeout, cache full,<br/>account dropped
+  Held --> [*]: died, killed,<br/>out of memory
+```
+
+While a session holds a JVM worker with Python and leaves it idle, the worker gives memory back
+(`mle.idle_trim_ms`); a setting that restarts the engine ends the pools and the cache.
 
 | What | Lives for |
 |---|---|
@@ -209,4 +246,16 @@ A routine's `LANGUAGE` picks the kind of worker that runs it; the DBA installs t
 - **The V8 worker** runs `LANGUAGE JS` on the distribution's libnode, small and fast to start likewise; `JS` is the
   language name js_lang uses, and `lang_router.language_map` says which component runs it.
 
-The status variable `mle_languages_supported` lists the languages the server runs.
+Which to choose:
+
+```mermaid
+flowchart LR
+  Q1{"Java, another<br/>language's code,<br/>or the helper<br/>library?"}
+  Q1 -->|yes| JVM["JVM worker<br/>LANGUAGE JAVASCRIPT,<br/>PYTHON, JAVA<br/>hundreds of MB"]
+  Q1 -->|no| Q2{"Which<br/>language?"}
+  Q2 -->|Python| CPY["CPython worker<br/>LANGUAGE CPYTHON<br/>tens of MB"]
+  Q2 -->|JavaScript| V8["V8 worker<br/>LANGUAGE JS<br/>tens of MB"]
+```
+
+A session that uses two kinds holds a worker of each. The status variable `mle_languages_supported` lists the
+languages the server runs.

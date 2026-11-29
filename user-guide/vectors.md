@@ -5,6 +5,38 @@ over where SQL stops: re-ranking with business data, scores and statistics, "rel
 own similarity. The [tutorial](../tutorial/index.md#5-vectors-with-python-and-numpy) walks through a complete
 example; this page is the reference.
 
+Why in the server: work that needs several dependent queries (candidates from the HNSW index, then their data, then
+a re-rank) costs an application one network round trip per query; a routine runs them next to the data and answers
+in one.
+
+```mermaid
+sequenceDiagram
+  participant A as Application
+  participant S as mysqld
+  participant W as Routine (worker)
+  rect rgb(245, 245, 245)
+  Note over A,S: from the application: a round trip per query
+  A->>S: query 1: candidates
+  S->>A: rows
+  A->>S: query 2: their data
+  S->>A: rows
+  A->>S: query 3: write back
+  S->>A: OK
+  end
+  rect rgb(235, 245, 235)
+  Note over A,W: in a routine: one round trip
+  A->>S: CALL recommend(...)
+  S->>W: CALL
+  W->>S: queries 1, 2, 3 (no network)
+  S->>W: rows
+  W->>S: RESULT
+  S->>A: OK
+  end
+```
+
+With 1 ms between application and server, three dependent queries took 6.5 ms from a Java application and 3.7 ms as
+a `LANGUAGE JAVA` routine (the `chatty` case of the project's end-to-end benchmark, 29 Nov 2026).
+
 ## VECTOR values in each language
 
 | | JavaScript | Python | Java |

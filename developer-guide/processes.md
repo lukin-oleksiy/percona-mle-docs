@@ -25,6 +25,25 @@
 mysqld starts `mle_launcher` with `posix_spawn` and talks to it over a `SOCK_SEQPACKET` socket (the configuration is
 the first datagram). The launcher is single-threaded: a poll loop over that socket and every worker's pidfd.
 
+The processes, and what mysqld holds for each worker it was handed:
+
+```mermaid
+flowchart TB
+  LH["mysqld<br/>component_mle + libmle_host"] <-->|"SOCK_SEQPACKET socket<br/>(the launcher's fd 3)"| L[mle_launcher]
+  L -->|"clone3 into a cgroup leaf, exec"| WK
+  L -.->|"hands over (SCM_RIGHTS)"| HELD
+  subgraph HELD [per worker, held by mysqld]
+    MB[("mailbox: memfd, mapped by both<br/>(the worker's fd 3)")]
+    CS["control socket<br/>(the worker's fd 4)"]
+    PF[pidfd]
+  end
+  WK["workers<br/>JVM, CPython, V8"]
+  LH --- HELD
+  MB --- WK
+  CS -->|INTERRUPT, EOF| WK
+  PF -.->|kill, liveness| WK
+```
+
 - **Spawning a worker** (`spawn`):
   1. a sealed memfd for the mailbox, with its header written;
   2. a `SOCK_SEQPACKET` control socket pair and an error pipe;
@@ -33,7 +52,8 @@ the first datagram). The launcher is single-threaded: a poll loop over that sock
      memory to free instead of killing it);
   4. `clone3(CLONE_PIDFD | CLONE_INTO_CGROUP)`, or `clone(CLONE_PIDFD)` where container runtimes refuse `clone3`
      (the child then joins the cgroup itself);
-  5. in the child: parent-death signal, signals reset, descriptors 0–2 to `/dev/null`, 3 = mailbox, 4 = control, a
+  5. in the child: parent-death signal, signals reset, descriptors 0–2 to `/dev/null` (stderr stays mysqld's with
+     `MLE_WORKER_STDERR=1`), 3 = mailbox, 4 = control, 5 = the pipe that reports a failed spawn (close-on-exec), a
      file-descriptor limit, no core dumps, `oom_score_adj = 1000`, Landlock, then `execve` of the class's executable
      (`mle_worker`, `mle_cpython_worker` or `mle_v8_worker`);
   6. the launcher waits on the error pipe until `exec` succeeded.
@@ -41,7 +61,8 @@ the first datagram). The launcher is single-threaded: a poll loop over that sock
   `mle.v8_pool_size`), refilling one per loop turn; a class whose pool workers keep dying (three times in a row)
   stops being refilled.
 - **Handing out** (`acquire`): the mailbox, the control socket and the pidfd go to mysqld with `SCM_RIGHTS`; the
-  launcher closes its copies and only reaps the worker (exit status, OOM kills) later.
+  launcher closes its copies of the mailbox and the control socket (so that mysqld closing its end is the worker's
+  EOF) and keeps its pidfd only to reap the worker (exit status, OOM kills) later.
 - **mysqld gone:** on EOF the launcher kills every worker.
 
 ## The worker's lockdown

@@ -8,6 +8,31 @@ library for exact or parallel work, JavaScript for text and JSON.
 
 ## What each language can reach
 
+```mermaid
+flowchart LR
+  subgraph JVM["JVM worker: one process"]
+    direction LR
+    JS["JavaScript routine"] -->|"USING, import"| PYL["Python library"]
+    PYL -->|"java.type"| JC["Java class,<br/>DBA jar"]
+    JS -->|"importPython"| NP["numpy"]
+    JS --> H["helper library"]
+  end
+  subgraph CPW["CPython worker"]
+    direction LR
+    CP["Python routine"] --> NP2["numpy, PyPI"]
+  end
+  subgraph V8W["V8 worker"]
+    direction LR
+    VJ["JavaScript routine"] --> NPM["npm packages"]
+  end
+  JVM -->|SQL| DB[("mysqld:<br/>CALL p(),<br/>SELECT f()")]
+  CPW -->|SQL| DB
+  V8W -->|SQL| DB
+```
+
+In the JVM worker the languages reach each other's code directly; the CPython and V8 workers reach other languages
+only through SQL, by calling their routines.
+
 | From \ to | JavaScript library | Python library | Java library | npm package | Python module (numpy, PyPI) | Java class, DBA jar |
 |---|---|---|---|---|---|---|
 | **JavaScript** | `USING`, `import` | `USING` | `USING` | `require('x')`, `await import('x')` | `importPython('numpy')` | `Java.type('pkg.Class')` |

@@ -68,6 +68,33 @@ same path with every function name.
    `mle_session_state` (`Session::keep_console`) and may become warnings (`mle.console`), and a failure becomes the
    MySQL error (`Session::report`).
 
+The same call as a sequence, in the JVM worker, with one statement from the routine (next section) and no failure:
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant S as mysqld<br/>(stored programs, router)
+  participant M as component_mle<br/>Session / SqlRunner
+  participant H as host library<br/>mle::Worker
+  participant W as JVM worker<br/>Mailbox → Dispatcher → Polyglot
+  C->>S: SELECT f(1)
+  S->>M: execute → Session::execute
+  M->>H: prepared_worker (worker_for, prepare_in)
+  H->>W: OPTIONS, PREPARE (if needed)
+  M->>H: Worker::call
+  H->>W: CALL (posted in the mailbox)
+  Note over W: the routine runs
+  W->>H: SQL (session.run_sql)
+  H->>M: Worker::serve_sql → CallHooks → SqlRunner
+  M->>S: statement services (the caller's session)
+  S-->>M: buffered result
+  H->>W: SQL_RESULT (rows in batches)
+  W->>H: RESULT
+  H-->>M: Worker::call returns
+  M->>S: Routine::store_results, console
+  S-->>C: the value of f(1)
+```
+
 ## SQL from a routine
 
 While the host waits for a `RESULT`, the worker may send `SQL` instead (the routine called `session.run_sql`); the
@@ -80,12 +107,12 @@ host serves it inside the same call (`Worker::serve_sql` → `CallHooks` → `Sq
   keeps the cursor (rows up to `mle.sql_row_max`). Statement handles use utf8mb4;
   `passResultToClient` sends a result set to the client through the session's protocol. A result set of more than
   4096 columns is answered with an error.
-- **Rows go back in chunks** (`mle.sql_chunk_rows`, about 768 KB), so a large result doesn't need to fit in the
-  mailbox. The runner collects a buffered result's row handles first, so the first chunk carries the total row
-  count (and the warnings, final once the statement ran); the worker sizes its arrays with it (exp note 44).
-  The worker fetches the later chunks as the routine reads them; a direct statement's unread rows are drained
-  into the worker before the routine's next statement (in every worker kind), so the server holds at most one
-  buffered result.
+- **Rows go back in batches** (up to `mle.sql_chunk_rows` rows, 1000 by default, and about 768 KB; the protocol's
+  §10.3), so a large result doesn't need to fit in the mailbox. The runner collects a buffered result's row handles
+  first, so the first batch carries the total row count (and the warnings, final once the statement ran); the
+  worker sizes its arrays with it (exp note 44). The worker fetches the later batches as the routine reads them; a
+  direct statement's unread rows are drained into the worker before the routine's next statement (in every worker
+  kind), so the server holds at most one buffered result.
 - **Functions and triggers:** the server refuses statements there; its check for direct statements misses a function
   called by a trigger, so the runner asks the prepared path once per call (`refused_here`) and rewords the refusal
   for routine authors (`explain_refusal`).

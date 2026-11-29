@@ -11,9 +11,9 @@ routine's `LANGUAGE` chooses the worker.
 | Runtime | GraalVM: GraalJS, GraalPy (with numpy), Java | the distribution's CPython (3.12 or later) with numpy | the distribution's libnode (V8) |
 | Languages together | routines and libraries of the three languages call each other; the helper library | Python only | JavaScript only |
 | Third-party packages | PyPI, Maven, npm (installed by the DBA) | PyPI (installed by the DBA) | npm (installed by the DBA) |
-| Memory per worker (PSS, each of eight at once) | 142 MiB (Java) to 505 MiB (Python with numpy) | 11 MiB, 22 MiB with numpy | 10 MiB |
-| A new connection's first call, new worker / from the pool | 0.63 s / 52 ms (Java) to 4.2 s / 3.8 s (Python with numpy) | 58 ms / 16 ms; 230 ms / 187 ms with numpy | 31 ms / 9 ms |
-| Installed size | about 650 MB (with its AOT cache) | tens of MB with numpy, and the distribution's Python | about 10 MB, and the distribution's libnode |
+| Memory per worker (PSS, each of eight at once) | 140 MiB (Java) to 504 MiB (Python with numpy) | 11 MiB, 22 MiB with numpy | 10 MiB |
+| A new connection's first call, new worker / from the pool | 0.65 s / 54 ms (Java) to 4.4 s / 3.9 s (Python with numpy) | 60 ms / 16 ms; 237 ms / 192 ms with numpy | 30 ms / 8 ms |
+| Installed size | about 0.7 GB: the trimmed JDK 157 MB, GraalPy with its standard library and numpy 337 MB, the AOT cache 146 MB, the worker and its jars 69 MB | about 60 MB with numpy, and the distribution's Python | about 11 MB, and the distribution's libnode |
 
 (Measured on 29 Nov 2026; see [Configuration and sizing](../user-guide/configuration.md#how-memory-is-used).)
 

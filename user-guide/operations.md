@@ -62,6 +62,26 @@ ERROR 3024 (HY000): Query execution was interrupted, maximum statement execution
 A routine stuck in native code that doesn't stop within `mle.interrupt_grace_ms` (1 s by default, at least 100 ms)
 has its worker killed; the session's next call gets a new one.
 
+```mermaid
+sequenceDiagram
+  participant K as Session 2
+  participant A as Session 1
+  participant S as mysqld
+  participant W as Worker
+  A->>S: SELECT spin()
+  S->>W: CALL spin
+  K->>S: KILL QUERY 42
+  S-->>W: INTERRUPT (control socket)
+  alt the routine stops
+    W->>S: RESULT INTERRUPTED
+    S->>A: ERROR 1317 Query execution was interrupted
+  else still running after mle.interrupt_grace_ms
+    S-->>W: the process is killed
+    S->>A: ERROR 6000 MLE> the MLE worker did not stop ... and was terminated
+    Note over S,W: the session's next call gets a new worker
+  end
+```
+
 ## Errors
 
 | Code | Text | Meaning |
