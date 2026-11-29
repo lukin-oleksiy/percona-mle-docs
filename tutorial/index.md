@@ -1,7 +1,7 @@
 # Tutorial: stored programs in JavaScript, Python and Java
 
 In about an hour you write stored functions and procedures in three languages on a Percona Server with MLE
-(the multi-language engine, `component_mle`), run SQL from them, work with vectors in Python and numpy, share code
+(the multi-language engine, `component_mle`), meet its three kinds of worker, run SQL from them, work with vectors in Python and numpy, share code
 between languages, install a third-party package as the DBA, and see what happens when a routine misbehaves.
 
 Everything runs in Docker; nothing is installed on your machine. Every command and every output on this page is
@@ -50,13 +50,18 @@ SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_status
 ```
 
 ```text
-+-------------------------+------------------------+
-| VARIABLE_NAME           | VARIABLE_VALUE         |
-+-------------------------+------------------------+
-| mle_languages_supported | JavaScript,Python,Java |
-| mle_status              | Active                 |
-+-------------------------+------------------------+
++-------------------------+-----------------------------------+
+| VARIABLE_NAME           | VARIABLE_VALUE                    |
++-------------------------+-----------------------------------+
+| mle_languages_supported | JavaScript,Python,Java,JS,CPython |
+| mle_status              | Active                            |
++-------------------------+-----------------------------------+
 ```
+
+The image has all three kinds of MLE worker, and a routine's `LANGUAGE` chooses one: `JAVASCRIPT`, `PYTHON` and
+`JAVA` run in the JVM worker (GraalVM: GraalJS, GraalPy and Java in one process, which can call each other);
+`CPYTHON` runs Python in the CPython worker and `JS` runs JavaScript in the V8 worker, two small workers with one
+language each (step 3 shows them).
 
 ## 2. A first function in JavaScript
 
@@ -123,7 +128,6 @@ ERROR 6113 (HY000): JavaScript> TypeError: Cannot read property 'split' of null 
 traceback: TypeError: Cannot read property 'split' of null
     at first_word:2:10
         return s.split(' ')[0].toUpperCase()
-
 ```
 
 [Debugging routines](../debugging/index.md) covers this and more: seeing what a routine printed, trying code with
@@ -200,6 +204,39 @@ SELECT greet('MLE') AS javascript, JSON_EXTRACT(word_stats('a b a'), '$.words') 
 | Hello, MLE! You are 3 characters long. | 3      | 121.00 |
 +----------------------------------------+--------+--------+
 ```
+
+### Two small workers: CPython and V8
+
+The routines so far ran in the JVM worker, which holds all three languages and the helper library (step 5), and
+takes some hundreds of MB per session. For Python alone, `LANGUAGE CPYTHON` runs the same body in the
+distribution's CPython (with numpy); for JavaScript alone, `LANGUAGE JS` runs it in V8. Each takes tens of MB per
+session and starts in milliseconds; neither can call the other languages.
+
+```sql
+CREATE FUNCTION word_stats_c(txt TEXT) RETURNS JSON DETERMINISTIC
+LANGUAGE CPYTHON AS $$
+    import collections, re
+    words = re.findall(r"[a-z']+", txt.lower())
+    common = collections.Counter(words).most_common(2)
+    return {'words': len(words), 'most_common': [w for w, _ in common]}
+$$;
+CREATE FUNCTION greet_v8(name VARCHAR(40)) RETURNS VARCHAR(80) DETERMINISTIC
+LANGUAGE JS AS $$
+  return `Hello, ${name}! You are ${name.length} characters long.`
+$$;
+SELECT greet_v8('V8') AS js, word_stats_c('the quick brown fox jumps over the lazy dog the end') AS cpython;
+```
+
+```text
++---------------------------------------+------------------------------------------------+
+| js                                    | cpython                                        |
++---------------------------------------+------------------------------------------------+
+| Hello, V8! You are 2 characters long. | {"words": 11, "most_common": ["the", "quick"]} |
++---------------------------------------+------------------------------------------------+
+```
+
+The SQL API, the types and the session functions are the same on every worker; [Three kinds of
+worker](../user-guide/concepts.md#three-kinds-of-worker) in the user guide says which to choose.
 
 ## 4. SQL inside routines
 
@@ -525,8 +562,8 @@ What to know:
   is too small for 300 MB of vectors). For many queries, load once per call and search many times.
 - **Rounding:** results can differ from numpy's in the last digits of a score, and two rows with almost equal scores
   (within about 1e-7) can swap places.
-- **The JVM build only:** the Python-only native build cannot reach Java classes, so it has no vector helper (numpy
-  works there as usual).
+- **The JVM worker only:** the CPython and V8 workers cannot reach Java classes, so they have no vector helper
+  (numpy works in the CPython worker as usual).
 
 ## 6. Libraries shared across languages
 
@@ -799,16 +836,17 @@ SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_status
 | VARIABLE_NAME       | VARIABLE_VALUE |
 +---------------------+----------------+
 | mle_oom_errors      | 1              |
-| mle_pool_idle       | 2              |
-| mle_stored_programs | 21             |
+| mle_pool_idle       | 6              |
+| mle_stored_programs | 26             |
 | mle_worker_failures | 1              |
 | mle_workers         | 1              |
-| mle_workers_spawned | 5              |
+| mle_workers_spawned | 9              |
 +---------------------+----------------+
 ```
 
-Here: your session holds one worker (`mle_workers`), two more wait in the pool for new sessions, one worker was
-lost (the crash in step 8) and one routine ran out of memory (`hog`).
+Here: your session holds one worker (`mle_workers`: its JVM worker; the CPython and V8 workers of step 3 went with
+`mle_session_reset()` in step 7), six wait in the pools for new sessions (two of each kind), one worker was lost
+(the crash in step 8) and one routine ran out of memory (`hog`).
 
 The server's error log (`docker compose logs mysql`) says what happened to workers that were lost. The routines
 are ordinary stored routines, with `ROUTINE_BODY` `EXTERNAL` and their language in `EXTERNAL_LANGUAGE`:

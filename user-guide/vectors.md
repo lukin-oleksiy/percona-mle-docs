@@ -67,21 +67,24 @@ numpy is also available from JavaScript and Java routines (see [Languages togeth
 ## The vector helper
 
 `com.percona.mle.api.Vectors` computes similarities and nearest neighbours in Java, with SIMD instructions and, for
-large work, several threads (JVM build). It is the same in the three languages: `Java.type('com.percona.mle.api.Vectors')` in
-JavaScript, `java.type(...)` in Python (after `import java`), `Vectors` in Java.
+large work, several threads. It is the same in the three languages: `Java.type('com.percona.mle.api.Vectors')` in
+JavaScript, `java.type(...)` in Python (after `import java`), `Vectors` in Java. It is part of the JVM worker:
+`LANGUAGE CPYTHON` and `LANGUAGE JS` routines do not have it.
 
 | Method | Result |
 |---|---|
 | `dot(a, b)`, `cosine(a, b)`, `distance(a, b)` | a number (`distance` is Euclidean) |
 | `normalize(v)` | a unit vector |
-| `load(sql, params...)` | a `VectorSet` of `id, vector` rows, kept in Java |
+| `load(sql, params...)` | a `VectorSet` of `id, vector` rows (optionally a third column, a label; or `vector` alone, the ids then the row positions), kept in Java; rows with a `NULL` vector are skipped |
 | `set.nearest(query, k, metric)` | the k nearest rows: `Matches` (`size()`, `id(i)`, `score(i)`) |
 | `set.nearestTo(id, k, metric)` | the k nearest to a row of the set, without the row itself |
 | `set.related(k, metric)` | for every row, its k nearest (an array of `Matches`) |
 | `nearest(query, rows, k, metric)`, `related(rows, k, metric)` | the same for vectors passed in directly |
 
 The metric is `'cosine'`, `'dot'` or `'euclidean'` (in Java also `Vectors.Metric.COSINE`, ...). Scores: similarity
-for `cosine` and `dot` (higher is nearer), distance for `euclidean` (lower is nearer).
+for `cosine` and `dot` (higher is nearer), distance for `euclidean` (lower is nearer). Dot products, lengths and
+Euclidean distances are summed in `float`, as numpy does on `float32` arrays (`manhattan`, `mean` and `sum` in
+`double`). A zero vector has cosine similarity 0 with everything; a NaN score is never a match.
 
 ```sql
 CREATE PROCEDURE nearest_titles(IN q VECTOR(3), IN k INT, OUT r TEXT) READS SQL DATA LANGUAGE JAVASCRIPT AS $$
@@ -116,12 +119,12 @@ What people most often do with numpy on embeddings, in Java (SIMD, threads) and 
 | `set.groups(threshold, metric[, minSize])` | `Groups` of rows linked by close pairs (`members(g)`, `ids(g)`); single linkage, so keep the threshold high |
 | `set.dedup(threshold, metric)` | the ids to keep: the first row of each group and every row without a near duplicate |
 | `set.mean()`, `set.meanOf(ids[, weights])` | a centroid; a profile from the items a user liked |
-| `set.kmeans(k, metric[, maxIterations, seed])` | `Clusters` (`cluster(i)`, `sizes()`, `members(c)`, `ids(c)`, `centroid(c)`, `score(i)`, `assign(v)`, `inertia()`): `euclidean`, or `cosine` for spherical k-means; the same seed gives the same clusters |
+| `set.kmeans(k, metric[, maxIterations, seed])` | `Clusters` (`cluster(i)`, `sizes()`, `members(c)`, `ids(c)`, `centroid(c)`, `score(i)`, `assign(v)`, `inertia()`): `euclidean`, or `cosine` for spherical k-means; the same seed gives the same clusters; k at most the number of rows, a NaN or infinite value is an error |
 | `set.classify(query, k, metric)` | the label most common among the k nearest (labels: a third column, `SELECT id, vector, label`) |
 | `set.truncate(dims)` | a set of the first `dims` dimensions, normalized again (Matryoshka embeddings) |
 | `pairwise(a, b, metric)`, `similarity(a, b, metric)` | row i with row i; every row with every row (at most 25 million scores) |
 | `mean(rows[, weights])`, `sum(rows)`, `add`, `subtract`, `scale`, `norm`, `manhattan`, `truncate(v, dims)`, `normalizeAll(rows)` | vector arithmetic |
-| `Matches.of(ids, scores[, distance])` | a ranked list from anywhere, for example a full-text search |
+| `Matches.of(ids, scores[, distance])` | a ranked list from anywhere, for example a full-text search: the ids in rank order, best first (`of` does not sort them) |
 | `Matches.fuse(k, [m1, m2, ...])`, `Matches.blend([m1, m2], [w1, w2])` | hybrid search: reciprocal rank fusion (k = 60 is usual), or a weighted sum of scores scaled to [0, 1] |
 
 ```sql
@@ -145,7 +148,7 @@ On a set loaded once, a routine can search several ways without loading it again
 | `set.filter(ids)`, `set.filter(mask)`, `set.exclude(ids)`, `set.withLabel(l1, l2, ...)` | a view of some of the vectors (nothing is copied): every search of the view looks at those only. Filtered search: the ids of a category, of a SQL query's or a full-text search's rows; `exclude` what a user has already seen |
 | `set.nearestGroups(query, groups, perGroup, metric)` | the best `perGroup` vectors of each of the best `groups` labels (a document, a seller): one chunk per document is the chunk-to-document roll-up of RAG search |
 | `Matches.fuse(k, lists, weights)` | reciprocal rank fusion with a weight per list |
-| `Matches.blend(lists, weights, normalizer)` | a weighted sum of scores normalized by `'minmax'` (the default), `'zscore'`, `'l2'` or `'dbsf'` (mean ± 3 std to [0, 1]) |
+| `Matches.blend(lists, weights, normalizer)` | a weighted sum of scores normalized by `'minmax'` (the default), `'zscore'`, `'l2'` or `'dbsf'` (mean ± 3 std to [0, 1]); a score that is not finite is left out, as a missing id |
 | `set.quantize('int8' or 'binary')` | a `QuantizedSet` that keeps the floats: the scan reads the codes, the candidates are rescored with the floats (exact scores) |
 | `Vectors.loadQuantized(type, sql, params...)` | a `QuantizedSet` without the floats: 4 (`int8`) or 32 (`binary`) times less memory; approximate scores |
 | `qset.nearest(query, k, metric[, oversample])` | the k nearest: `int8` by cosine, dot or euclidean; `binary` by cosine (and dot with the floats), or `'hamming'` |
@@ -185,7 +188,9 @@ recall is of the 10 nearest by cosine, against the float search, on synthetic da
 `int8` is the safe choice: a quarter of the memory, scores within about 1 %. `binary` is for sets too large to keep
 otherwise: its signs cannot tell near-identical vectors apart, so keep the floats for rescoring when you can and raise
 `oversample` (8 or more) when recall matters. How much it loses depends on the embeddings: compare
-`qset.nearest(...)` with `set.nearest(...)` on a sample of your own queries before you rely on it.
+`qset.nearest(...)` with `set.nearest(...)` on a sample of your own queries before you rely on it. `int8` scores
+can differ in the last bit between a worker's first calls and later ones, once the code is compiled (the sum's
+order is not fixed), and so can the order of near-ties; the number of threads never changes a result.
 
 ## Which tool for which job
 

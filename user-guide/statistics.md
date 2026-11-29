@@ -5,7 +5,8 @@ MySQL has no SQL for percentiles, the median, correlation or regression (`PERCEN
 three languages: `Java.type('com.percona.mle.api.Stats')` in JavaScript, `java.type(...)` in Python (after
 `import java`), `Stats` in Java. Its formulas follow numpy, pandas and scipy, and the tests compare with their
 results. What SQL does well (sums, averages, moving averages, ranks, top N per group) stays in SQL. The library is in
-the JVM worker (`LANGUAGE JAVA`, `JAVASCRIPT`, `PYTHON`); `LANGUAGE CPYTHON` routines use numpy and scipy instead.
+the JVM worker (`LANGUAGE JAVA`, `JAVASCRIPT`, `PYTHON`); `LANGUAGE CPYTHON` routines use numpy and scipy instead,
+and `LANGUAGE JS` routines (the V8 worker) have neither.
 
 ## Columns
 
@@ -17,8 +18,8 @@ side is left out of correlations and regressions.
 |---|---|
 | `describe(x)` | a `Summary`: `count()`, `missing()`, `mean()`, `std()` (sample), `min()`, `q1()`, `median()`, `q3()`, `max()`, `iqr()`, `skewness()`, `kurtosis()` (as pandas' `describe()`, `skew()`, `kurt()`) |
 | `quantile(x, q)`, `quantiles(x, [q, ...])`, `median(x)`, `iqr(x)` | by linear interpolation, numpy's and pandas' default |
-| `mode(x)` | the most frequent value; a tie goes to the smallest |
-| `histogram(x, bins)`, `histogramEdges(x, edges)` | a `Histogram` (`edges()`, `counts()`), as numpy's: the last bin includes its right edge |
+| `mode(x)` | the most frequent value; a tie goes to the smallest; NaN for no values |
+| `histogram(x, bins)`, `histogramEdges(x, edges)` | a `Histogram` (`edges()`, `counts()`), as numpy's: the last bin includes its right edge; with no values the edges are 0 to 1, an infinite value is an error (give the edges) |
 | `zscore(x)` | (x − mean) / std, with the population std as `scipy.stats.zscore` |
 | `outliers(x, 'iqr', k)`, `outliers(x, 'zscore', k)` | the positions of values beyond q1 − k·IQR or q3 + k·IQR (k 1.5 is usual), or with abs(z) above k |
 | `rank(x)` | ranks from 1, ties get their average rank |
@@ -28,6 +29,10 @@ side is left out of correlations and regressions.
 
 Results print as JSON: `String(s)` in JavaScript, `str(s)` in Python.
 
+A regression needs at least 2 pairs and x values that are not all equal; otherwise it is an error (SQL's `REGR_*`
+give `NULL` for equal x). When all y values are equal, `r()` is 0 (as scipy) and `r2()` is 1 (as `REGR_R2`: the line
+fits exactly).
+
 ## From SQL, per group
 
 `Stats.load(sql, params...)` runs a query and keeps its columns in Java as a `Frame`: numbers as numbers, anything else
@@ -36,13 +41,18 @@ as text. A `Frame` has the methods above by column name (`t.describe('price')`, 
 
 | Method | Result |
 |---|---|
-| `t.groupBy(column)` | the rows by the column's values (`NULL` is a group), in ascending order |
+| `t.groupBy(column)` | the rows by the column's values: `NULL` (a group) first, then ascending; text compares exactly, not by the column's collation |
 | `.median(c)`, `.quantile(c, q)`, `.mean(c)`, `.count()`, `.describe(c)`, `.correlation(a, b, method)` | a `Frame`: the key, then the statistic |
 | `t.correlationMatrix(method, a, b, ...)` | a `Frame`: one row per column |
 | `t.select(positions)` | the rows at these positions (e.g. the outliers) |
 | `t.column(c)`, `t.text(c)`, `t.rows()`, `t.size()`, `t.columns()` | the data back: a column, rows for `executeMany` |
 
 Like `Vectors.load`, `Stats.load` runs SQL, so it works in procedures, not in stored functions.
+
+Every number in a `Frame` is a `double`: an integer beyond 2^53 (a 64-bit id) or a `DECIMAL` of more than 15 digits
+is rounded, so two such values can fall into one group. Select such a column as text (`CAST(id AS CHAR)`) to keep it
+exact. In JSON and `text(c)`, a whole number below 10^15 prints without a fraction (`7`), any other number as Java's
+`Double.toString` (`30.5`, `1.0E15`).
 
 ```sql
 CREATE TABLE sales (id INT PRIMARY KEY, region VARCHAR(8), price DOUBLE, qty INT);
@@ -152,8 +162,9 @@ A `Frame` knows its `DATE`, `DATETIME` and `TIMESTAMP` columns (they stay text, 
 
 Fixed widths start from Monday 3 January 2000, so weeks start on Monday and a width that divides a day starts at
 midnight; `MONTH`, `QUARTER` and `YEAR` follow the calendar. A gap fill keeps a row that falls on a step as it is;
-rows between steps are not returned but count for `locf` and `linear`. Two rows at one time (in one partition) are an
-error: aggregate them first, with `bucket` and `groupBy`.
+rows between steps are not returned but count for `locf` and `linear`; rows with a `NULL` time are left out. With a
+partition column, the series come `NULL` first, then in ascending order, as `groupBy`'s groups. Two rows at one time
+(in one partition) are an error: aggregate them first, with `bucket` and `groupBy`.
 
 ```sql
 CREATE TABLE readings (ts DATETIME, v DOUBLE);

@@ -8,6 +8,7 @@ The page's text outside the generated part (between <!-- reference: begin --> an
 per method name and arity, overloads for JavaScript and Python (Object parameters) folded into the
 row of the Java signature; the description is the method's first Javadoc sentence.
 """
+import html
 import os
 import re
 import sys
@@ -26,7 +27,7 @@ def clean(doc, whole=False):
     doc = re.sub(r'\{@code\s+([^}]*)\}', r'`\1`', doc)
     doc = re.sub(r'</?(p|b|i|ul|li|code|em)>', '', doc)
     doc = re.sub(r'\s*\(exp notes? [^)]*\)', '', doc)
-    doc = re.sub(r'\s+', ' ', doc).strip()
+    doc = html.unescape(re.sub(r'\s+', ' ', doc).strip())
     if not whole:  # the first sentence: up to a '.' or ':' outside parentheses and code
         depth, code = 0, False
         for i, ch in enumerate(doc):

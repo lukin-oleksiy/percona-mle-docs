@@ -32,7 +32,7 @@ nav:
       - A call, end to end: developer-guide/call-path.md
       - Processes and the sandbox: developer-guide/processes.md
       - The wire protocol: developer-guide/protocol.md
-      - The worker: developer-guide/worker.md
+      - The workers: developer-guide/worker.md
       - The server side: developer-guide/server-side.md
       - Extending MLE: developer-guide/extending.md
       - Diagnostics and profiling: developer-guide/diagnostics.md

@@ -1,10 +1,10 @@
 # Languages together
 
-In the JVM build, JavaScript, Python and Java run in one worker process, and each language can use the others' code
-directly: database libraries, npm and PyPI packages, numpy, Java classes and jars. A call into another language is
-an ordinary function call inside the worker (no copy of the call, no extra process), so a routine can take each part
-of a task from the language that does it best: numpy for numbers, a Java library for exact or parallel work,
-JavaScript for text and JSON.
+In the JVM worker (`LANGUAGE JAVASCRIPT`, `PYTHON`, `JAVA`), JavaScript, Python and Java run in one process, and
+each language can use the others' code directly: database libraries, npm and PyPI packages, numpy, Java classes and
+jars. A call into another language is an ordinary function call inside the worker (no copy of the call, no extra
+process), so a routine can take each part of a task from the language that does it best: numpy for numbers, a Java
+library for exact or parallel work, JavaScript for text and JSON.
 
 ## What each language can reach
 
@@ -175,9 +175,11 @@ note 2: 6 words, share €33.33
 
 ## Things to know
 
-- **The JVM build only.** The Python-only native build runs Python alone (with numpy and PyPI packages).
-- **One worker per session and account:** all languages of a call run in the same worker, with the same sandbox and
-  memory limit (`mle.memory_max` counts all of them).
+- **The JVM worker only.** The CPython worker (`LANGUAGE CPYTHON`) runs Python alone (with numpy and PyPI
+  packages), the V8 worker (`LANGUAGE JS`) JavaScript alone (with npm packages); each uses libraries of its own
+  language only. Their routines and the JVM worker's still call each other through SQL.
+- **One JVM worker per session and account:** all languages of a call run in the same JVM worker, with the same sandbox
+  and memory limit (`mle.memory_max` counts all of them).
 - **No threads** in Python; in Java, threads must end with the call (see [Java routines](java.md)).
 - **Errors cross too.** An exception raised in another language reaches the caller as an exception it catches as
   usual:

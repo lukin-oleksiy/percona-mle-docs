@@ -1,8 +1,8 @@
 # Java routines
 
 A Java routine's body is the body of a static method: statements, `return` for a function's result. It is compiled
-by `javac` when the routine is created, so type errors and unknown names are reported by `CREATE`. Java needs the
-JVM build of MLE (Java 25).
+by `javac` when the routine is created, so type errors and unknown names are reported by `CREATE`. Java runs in the
+JVM worker (Java 25).
 
 ```sql
 CREATE FUNCTION loan_payment(principal DECIMAL(12,2), yearly_rate DECIMAL(6,4), months INT)
@@ -143,6 +143,8 @@ SELECT @list;
 +----------------------+
 ```
 
+- Rows give integers as `Long` (`BigInteger` for `BIGINT UNSIGNED` beyond it), `JSON` as `MleJson` (its text,
+  `toString()`), the other types as in the table above.
 - An exception that leaves the body fails the statement with error 6113 and where it happened.
 - `throw new MleSqlException(errorNumber, sqlState, message)` raises an SQL error of your own, as SQL's `SIGNAL`.
 - A failing SQL statement throws an `MleSqlException` (`getErrorCode()`, `getSqlState()`, `getMessage()`).
@@ -197,5 +199,6 @@ SELECT miles(42.195) AS marathon_miles;
 - **Static fields** live as long as the worker: they are kept between calls, and can be seen by later sessions of
   the same account (with `SQL SECURITY DEFINER`, by everyone who calls the routine). Use them for caches, not for
   data.
-- **Warm-up:** a routine is compiled once per worker; the first calls run before the JIT compiler has optimised
-  them, later ones are fast.
+- **Warm-up:** a routine is compiled once per worker and stays compiled there, also for later sessions of the
+  account (up to 64 routines, by their text, schema and `USING` libraries: a changed routine or library is compiled
+  again). The first calls run before the JIT compiler has optimised them, later ones are fast.

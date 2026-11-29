@@ -2,7 +2,9 @@
 
 A JavaScript routine's body is the body of a JavaScript function: statements, `return` for a function's result.
 The JavaScript API is that of MySQL's JavaScript stored programs, so routines written for them run unchanged.
-JavaScript needs the JVM build of MLE.
+`LANGUAGE JAVASCRIPT` runs in the JVM worker (GraalJS), next to Python and Java; `LANGUAGE JS` runs the same API in
+the V8 worker, which is smaller and starts faster but has JavaScript only (see
+[Three kinds of worker](concepts.md#three-kinds-of-worker)).
 
 ```sql
 CREATE FUNCTION initials(full_name VARCHAR(100)) RETURNS VARCHAR(10) DETERMINISTIC
@@ -32,7 +34,8 @@ installed them.
 - **`return`** gives a function's result; a function that ends without `return` returns `NULL`.
 - **Fresh globals per call:** what a call stores in `globalThis` is gone in the next call. Libraries keep state
   across calls (see [Concepts](concepts.md#what-lives-how-long)).
-- **`await`:** a body that uses `await` runs as an `async` function; the call returns when its promise settles.
+- **`await`:** a body with `await` at its top level (not only inside a nested function) runs as an `async`
+  function; the call returns when its promise settles.
 
 ```sql
 CREATE FUNCTION js_words(txt TEXT) RETURNS JSON DETERMINISTIC LANGUAGE JAVASCRIPT AS $$
@@ -186,9 +189,9 @@ SELECT @first, @last, @first2, @last2, @calls;
 | `mysql` | `mysql.rand()`, `mysql.sleep(seconds)`, `mysql.uuid()`, `mysql.isUUID(s)`, `mysql.arg()`, and the constants `mysql.Type`, `mysql.IntegerType`, `mysql.DecimalType` |
 | `SqlError` | an error with an SQL state and error number (below) |
 | `console` | `console.log`, `console.info` and `console.debug` write to the session's stdout, `console.error` and `console.warn` to its stderr; `console.clear()` clears both |
-| `importPython` | `importPython('numpy')`: a Python module (numpy, PyPI packages the DBA installed) |
-| `Java` | `Java.type('java.util.UUID')`: Java classes, including jars the DBA installed (see [Java libraries](../java-libraries/index.md)) |
-| `Polyglot` | `Polyglot.eval('python', code)`: code of another language |
+| `importPython` | `importPython('numpy')`: a Python module (numpy, PyPI packages the DBA installed); JVM worker only |
+| `Java` | `Java.type('java.util.UUID')`: Java classes, including jars the DBA installed (see [Java libraries](../java-libraries/index.md)); JVM worker only |
+| `Polyglot` | `Polyglot.eval('python', code)`: code of another language; JVM worker only |
 
 ## Errors
 
@@ -265,7 +268,7 @@ SELECT slug('Crème Brûlée à la carte') AS slug;
   need `USING`.
 - npm packages the DBA installed: `require('name')` (CommonJS) or `await import('name')` (ES modules).
 - Python and Java libraries in `USING` work the same way, and numpy and Java classes are a call away: see
-  [Languages together](polyglot.md).
+  [Languages together](polyglot.md). (JVM worker; the V8 worker takes JavaScript libraries only.)
 
 ## Not available
 

@@ -6,12 +6,15 @@ guide page that describes the behaviour, and a run of `check_docs.py` when users
 
 ## A system variable
 
-1. `component/settings.cc`: a `reg("name", flags, comment, &var, check, update)` call in `register_settings`, with
-   default and limits (`def_val`, `min_val`, `max_val`). Names are `mle.<name>`; `PLUGIN_VAR_READONLY |
-   PLUGIN_VAR_NOPERSIST` for paths and anything that must not change at run time.
-2. **If it shapes workers** (memory, JVM options, the pool, prewarm): add it to `Settings` (`engine.h`), pass it in
-   `start_locked` (`engine.cc`, and the worker's JVM options in `host/defaults.cc` if the worker reads it), and make
-   its update function restart the engine (`restart_engine`), refused while workers are in use.
+1. `component/settings.cc`: a `reg("name", flags, comment, check, update, &arg, &var)` call in
+   `register_settings`, the argument `arg` with default and limits (`def_val`, `min_val`, `max_val`). Names are
+   `mle.<name>`; `PLUGIN_VAR_READONLY | PLUGIN_VAR_NOPERSIST` for paths and anything that must not change at run
+   time.
+2. **If it shapes workers** (memory, JVM options, the pools, prewarm): add it to `Settings` (`engine.h`), pass it in
+   `start_locked` (`engine.cc`, and into the worker class in `host/defaults.cc` if the worker reads it: a JVM option,
+   or an argument of the CPython or V8 worker), and make its update function restart the engine
+   (`restart_engine`), refused while workers are in use. A setting of one worker kind is named after it
+   (`mle.cpython_*`, `mle.v8_*`).
 3. **If the worker needs it per call** (like `mle.console`, which only the server reads), keep it on the server side
    when you can: a value read per call costs nothing in the worker.
 4. Tests: `basics.test` lists the variables; a test of its effect. Docs: [Reference](../user-guide/reference.md) and
@@ -28,39 +31,58 @@ guide page that describes the behaviour, and a run of `check_docs.py` when users
 
 ## A method of the SQL API
 
-1. Implement it in `com.percona.mle.sql` (`Session`, `SqlResult`, `PreparedStatement`, ...): this is what Java
-   routines call directly.
-2. Expose it to JavaScript and Python in `GuestSql`: add the name to the class's `NAMES` and a `case` in `call`
-   (arguments as polyglot `Value`s; convert results with `lang.list`, `lang.value`). Python gets the snake_case name
-   automatically (`PySql.member`).
-3. If it needs the server, add an `SqlAction` (or reuse one): `protocol.h`, the codec, `SqlRunner::handle`, and the
-   worker's `SqlBridge`.
-4. Tests: `sql_js_api.test`, `sql_py.test`, `sql_java.test`. Docs: [SQL from routines](../user-guide/sql.md).
+The JavaScript API follows Oracle's MLE documentation; every worker gives guest code the same API, so a method goes
+into each of them.
+
+1. **The JVM worker:** implement it in `com.percona.mle.sql` (`Session`, `SqlResult`, `PreparedStatement`, ...):
+   this is what Java routines call directly. Expose it to JavaScript and Python in `GuestSql`: add the name to the
+   class's `NAMES` and a `case` in `call` (arguments as polyglot `Value`s; convert results with `lang.list`,
+   `lang.value`). Python gets the snake_case name automatically (`PySql.member`).
+2. **The CPython worker:** `worker/cpython/python/mle_cpython/sql.py` (the same names as the JVM worker's Python
+   API).
+3. **The V8 worker:** `worker/v8/sql.js` (it must behave as `JsSql.java`).
+4. If it needs the server, add an `SqlAction` (or reuse one): the specification first (`docs/protocol.md` §10; a new
+   action needs at least a minor version), then `protocol.h`, the codec, `SqlRunner::handle`, the JVM worker's
+   `SqlBridge` and `worker/common/` for the native workers.
+5. Tests: `sql_js_api.test`, `sql_py.test`, `sql_java.test` (their `v8_` and `cpython_` variants run the same test
+   on the V8 and CPython workers), a case in `mle_worker_conformance-t` for behaviour every worker shares. Docs:
+   [SQL from routines](../user-guide/sql.md).
 
 ## A data type
 
 1. `component/routine.cc`, `describe()`: the SQL type's wire tag and `ParamType` (name, length, precision, scale).
 2. The server side's reading and binding: `Routine::read_args`, `Routine::store_results`, and `read_row` /
    `bind_value` in `sql.cc` for SQL from routines.
-3. The codec, if a new tag is needed (`protocol.h`, `codec.cc`, `mle_codec-t`, `Wire.java`, `Values.read`).
-4. The worker: `Values.writeAs` (the result in the declared type), and each language's mapping: `JsOracle`
+3. The codec, if a new tag is needed: the specification first (`docs/protocol.md` §7.2, §7.3; a new SQL type needs
+   at least a minor version), then `protocol.h`, `codec.cc`, `mle_codec-t`, `Wire.java`, `Values.read`,
+   `worker/common/`.
+4. The JVM worker: `Values.writeAs` (the result in the declared type), and each language's mapping: `JsOracle`
    (`converter`, `hostForm`, `toJava`), `Polyglot` (`converter`, `hostForm`, `toJava`), `JavaRoutines.javaType`, and
-   the SQL API mappers (`JsSql.value`, `PySql`, `JavaSql`).
-5. Tests: `execute.test` (every type in and out), the SQL API tests. Docs: the type tables of the language pages.
+   the SQL API mappers (`JsSql.value`, `PySql`, `JavaSql`). The CPython worker: `codec.cc` and `sql.py`; the V8
+   worker: `values.cc` (by `JsOracle`'s rules).
+5. Tests: `execute.test` (every type in and out), the SQL API tests, `mle_worker_conformance-t` (values round trip
+   in every worker kind), `mle_cpython_codec-t`, `mle_v8_values-t`. Docs: the type tables of the language pages.
 
 ## A language
 
-GraalVM languages (Ruby, R, WebAssembly) fit the polyglot `Context`; another runtime would be a new worker class.
+GraalVM languages (Ruby, R, WebAssembly) fit the JVM worker's polyglot `Context`; another runtime is a new worker
+kind, as the CPython and V8 workers are.
 
-1. **The server:** the language name in `CREATE ... LANGUAGE x` must reach the component: `language_bit` and
-   `mle.languages` (`settings.cc`), the capability query, a dynamic privilege `CREATE_<X>_ROUTINE`
-   (`component.cc`), the display name for errors (`display_language`).
-2. **The worker:** the language's jars (`worker/pom.xml`), `Polyglot.prepare` (wrapping a body with the parameters,
-   fresh globals per call), argument and result conversion (`hostForm`, `toJava`), the SQL API's globals for it
-   (like `JsSql`/`PySql`), libraries in `LibraryFileSystem`, and `READY`'s language list.
-3. **The sandbox:** the language's resources must be readable under Landlock (`host/defaults.cc`), and anything it
-   starts (threads, processes) must stay within the rules of [Processes and the sandbox](processes.md).
-4. **Tests and docs:** a language page in the user guide, and the matrix on [Languages together](../user-guide/polyglot.md).
+1. **The server:** the language name in `CREATE ... LANGUAGE x` must reach the component: a bit of `Language` and
+   `language_bit` (`mle_component.h`), `mle.languages` (`settings.cc`), the capability query, a dynamic privilege
+   `CREATE_<X>_ROUTINE` (`kPrivileges`, `session.cc`), the display name for errors (`display_language`). Its
+   identifier in the protocol goes into the specification's Appendix B.1.
+2. **In the JVM worker:** the language's jars (`worker/pom.xml`), `Polyglot.prepare` (wrapping a body with the
+   parameters, fresh globals per call), argument and result conversion (`hostForm`, `toJava`), the SQL API's
+   globals for it (like `JsSql`/`PySql`), libraries in `LibraryFileSystem`, and `READY`'s language list.
+3. **A new worker kind:** an executable that implements `docs/protocol.md` (C++ can build on `worker/common/`) and
+   installs the seccomp filter before any guest code; a `WorkerKind` (`engine.h`) and its worker class
+   (`host/defaults.cc`), its `mle.<kind>_*` variables, an install component and package, and its cases in
+   `mle_worker_conformance-t`.
+4. **The sandbox:** the language's resources must be readable under Landlock (the class's paths in
+   `host/defaults.cc`), and anything it starts (threads, processes) must stay within the rules of
+   [Processes and the sandbox](processes.md).
+5. **Tests and docs:** a language page in the user guide, and the matrix on [Languages together](../user-guide/polyglot.md).
 
 ## A message of the protocol
 
@@ -73,4 +95,7 @@ See [The wire protocol](protocol.md#changing-the-protocol).
 - **Errors:** routine errors as the routine's (6113 or the SQL error), MLE's own as 6000/6111 (see
   [The server side](server-side.md#errors)).
 - **The worker is untrusted:** validate everything the host decodes; bound what a worker can make mysqld allocate.
+- **Spec first:** a protocol change, or a weakness found in it while coding, goes into `docs/protocol.md` first,
+  then into the host and every worker.
+- **C++20,** `.hpp` for new headers (`.h` where the server's conventions came first); Java 25.
 - **Behaviour the user sees** goes into the user guide in the same change, with a runnable example.

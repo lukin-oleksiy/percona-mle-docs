@@ -1,8 +1,10 @@
 # Python routines
 
 A Python routine's body is the body of a Python function: statements, `return` for a function's result. Python's
-standard library and numpy are there; PyPI packages work when the DBA has installed them. Python runs in both
-builds of MLE (in the Python-only native build, it is the only language).
+standard library and numpy are there; PyPI packages work when the DBA has installed them. `LANGUAGE PYTHON` runs in
+the JVM worker (GraalPy), next to JavaScript and Java; `LANGUAGE CPYTHON` runs the same API in the CPython worker,
+which takes a fraction of the memory and starts much faster but has Python only (see
+[Three kinds of worker](concepts.md#three-kinds-of-worker)).
 
 ```sql
 CREATE FUNCTION title_case(s VARCHAR(200)) RETURNS VARCHAR(200) DETERMINISTIC LANGUAGE PYTHON AS $$
@@ -21,7 +23,8 @@ SELECT title_case('the lord of the rings') AS title;
 +-----------------------+
 ```
 
-The language is Python 3.12 (GraalPy).
+The language is Python 3.13 in the JVM worker (GraalPy), and the distribution's CPython (3.12 or later) in the
+CPython worker.
 
 ## The body
 
@@ -64,15 +67,17 @@ SELECT word_freq('the cat and the hat and the bat', 2) AS freq;
 | `CHAR`, `VARCHAR`, `TEXT`, `ENUM`, `SET` | `str` | a `SET` as `'a,b'` |
 | `BINARY`, `VARBINARY`, `BLOB` | `bytes` | |
 | `JSON` | `dict`, `list`, `str`, `int`, `float`, `bool` | |
-| `DATE` | `datetime.date` | |
-| `DATETIME`, `TIMESTAMP` | `datetime.datetime` | |
+| `DATE` | `datetime.date` | a zero or impossible date (`0000-00-00`, 31 February) is `None` |
+| `DATETIME` | `datetime.datetime` | naive; a zero or impossible date is `None` |
+| `TIMESTAMP` | `datetime.datetime` | aware, in the session's time zone (an instant); the zero timestamp is `None` |
 | `TIME` | `datetime.timedelta` | |
 | `VECTOR` | numpy `float32` array | read-only, valid during the call: `v.copy()` to keep or change it (see [Vectors](vectors.md)) |
 | `NULL` | `None` | |
 
 A result is converted back to the declared type: the same types, plus `bool`, numpy scalars (`numpy.float64`) and
-arrays (for `VECTOR`), a `set` for `SET`. A `dict` or `list` for `JSON` is serialised. A value that doesn't fit is
-an error:
+arrays (for `VECTOR`), a `set` for `SET`. A `dict` or `list` for `JSON` is serialised. As a statement parameter, an
+aware `datetime` goes as a `TIMESTAMP` (as a `DATETIME` of its local time when it is outside `TIMESTAMP`'s range),
+a naive one as a `DATETIME`. A value that doesn't fit is an error:
 
 ```sql
 CREATE FUNCTION py_stats(xs JSON) RETURNS JSON DETERMINISTIC LANGUAGE PYTHON AS $$
@@ -126,8 +131,8 @@ SELECT @lo, @hi;
 | `mysql` | `mysql.rand()`, `mysql.sleep(seconds)`, `mysql.uuid()`, `mysql.is_uuid(s)` |
 | `SqlError` | an exception with an SQL state and error number (below) |
 | `print`, `sys.stdout`, `sys.stderr` | the session's console (see [Debugging routines](../debugging/index.md#seeing-what-a-routine-printed)) |
-| `import_library('schema.name')`, `import_js(name)` | a database library, or an npm package the DBA installed, at run time (`USING` is the usual way for libraries) |
-| `java` (after `import java`) | `java.type('java.util.UUID')`: Java classes, including the DBA's jars (JVM build only) |
+| `import_library('schema.name')`, `import_js(name)` | a database library, or an npm package the DBA installed (`import_js`: JVM worker only), at run time (`USING` is the usual way for libraries) |
+| `java` (after `import java`) | `java.type('java.util.UUID')`: Java classes, including the DBA's jars (JVM worker only) |
 
 ## Errors
 
@@ -200,15 +205,19 @@ SELECT km(50.45, 30.52, 52.52, 13.40) AS kyiv_berlin_km;
 ```
 
 - A library's code is written at module level (no common indentation is removed).
-- JavaScript and Java libraries in `USING` work too (JVM build), as do npm packages and Java classes: see
-  [Languages together](polyglot.md).
+- JavaScript and Java libraries in `USING` work too (JVM worker; the CPython worker takes Python libraries only), as
+  do npm packages and Java classes: see [Languages together](polyglot.md).
 - PyPI packages the DBA installed: a plain `import`.
 
 ## Threads and limits
 
 - **No threads:** `threading` and `concurrent.futures` raise `RuntimeError: threads are not available in MLE
   routines`. numpy's own native code may still use several cores.
-- **Memory:** numpy arrays count against the worker's memory limit (`mle.memory_max`). A routine that builds large
-  arrays in a loop should reuse them.
-- **Start:** a worker loads Python on its first Python routine (seconds on the JVM build, a fraction of a second on
-  the native one); the DBA can have pool workers load it in advance (`mle.pool_prewarm`).
+- **Memory:** numpy arrays count against the worker's memory limit (`mle.memory_max`; `mle.cpython_memory_max` in
+  the CPython worker). A routine that builds large arrays in a loop should reuse them.
+- **Start:** a JVM worker loads Python on its first Python routine (seconds); the CPython worker answers a new
+  connection's first call in tens of milliseconds (a few hundred with numpy). The DBA can have pool workers load
+  Python and numpy in advance (`mle.pool_prewarm`).
+- **Compiled in every session:** a session's first call of a routine compiles it, also in a worker kept from an
+  earlier session; a long body costs more there in GraalPy (about 100 ms for 600 lines) than in CPython (about
+  11 ms). Later calls in the session don't.

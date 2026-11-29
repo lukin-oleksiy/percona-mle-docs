@@ -8,7 +8,7 @@ account could reach with SQL.
 
 | Action | Needs |
 |---|---|
-| create a routine or library in a language | `CREATE ROUTINE` and `CREATE_JAVASCRIPT_ROUTINE`, `CREATE_PYTHON_ROUTINE` or `CREATE_JAVA_ROUTINE` |
+| create a routine or library in a language | `CREATE ROUTINE` and `CREATE_JAVASCRIPT_ROUTINE`, `CREATE_PYTHON_ROUTINE`, `CREATE_JAVA_ROUTINE`, `CREATE_CPYTHON_ROUTINE` or `CREATE_JS_ROUTINE` |
 | try code with `mle_eval(language, code)` | the language's privilege, as above |
 | call a routine | `EXECUTE` |
 | install third-party packages | the OS user who may write `mle.package_dir` (`mle_package`), then `SYSTEM_VARIABLES_ADMIN` for `mle_packages_refresh()` |
@@ -20,6 +20,8 @@ not write routines in any language.
 
 - Grant the language privileges like `CREATE ROUTINE` on a schema: to the accounts that write code, not to
   applications.
+- `CREATE_JS_ROUTINE` is js_lang's privilege too: an account that has it may create `LANGUAGE JS` routines whichever
+  component runs them.
 - `mle.languages` turns languages off for the whole server.
 
 ## What a routine runs as
@@ -27,8 +29,8 @@ not write routines in any language.
 - **The routine's account:** its definer (`SQL SECURITY DEFINER`, the default) or the caller (`SQL SECURITY
   INVOKER`). SQL statements run with that account's privileges, in the caller's session and transaction, as for an
   SQL routine.
-- **One worker per session and account.** A session that calls routines of two definers has two workers. Code of
-  one account never runs in a process with another account's code or data.
+- **One worker per session, account and worker kind.** A session that calls routines of two definers has two
+  workers. Code of one account never runs in a process with another account's code or data.
 - **`SQL SECURITY INVOKER` routines of another definer get a worker of their own** (per caller and definer). They
   run with the caller's privileges, as in MySQL, but what their code changes inside the language (JavaScript's
   built-in objects, Python's `builtins`, Java static fields) stays away from the caller's own routines. A session
@@ -54,16 +56,17 @@ any code:
   nowhere. mysqld's data directory and plugin directory are hidden.
 - **Network and processes:** no sockets, no new processes or programs, no access to other processes' memory, no
   signals to other processes (Landlock and a seccomp filter).
-- **Memory:** a Java heap limit (`mle.heap_max`) and, with a delegated cgroup, a limit on everything the worker uses
-  (`mle.memory_max`). Without a cgroup, the kernel kills a worker before mysqld when memory runs out.
+- **Memory:** a heap limit (`mle.heap_max` for JVM workers, `mle.v8_heap_max` for V8 workers) and, with a delegated
+  cgroup, a limit on everything the worker uses (`mle.memory_max`, `mle.cpython_memory_max`, `mle.v8_memory_max`).
+  Without a cgroup, the kernel kills a worker before mysqld when memory runs out.
 - **Time:** `KILL QUERY`, `KILL` and `MAX_EXECUTION_TIME` stop a routine in any language; a worker that doesn't stop
   in time (`mle.interrupt_grace_ms`) is killed.
 - **Threads:** Python routines can't start threads; Java threads must end with the call, or the worker is retired.
 - **On RHEL and compatible systems** SELinux confines the launcher and the workers in domains of their own (see
   [Install](../install/index.md)).
-- **On Debian and Ubuntu** the launcher and the workers have an AppArmor profile of their own, without mysqld's
-  data, keys and configuration (see [Install](../install/index.md)); like the server's profile, it is installed in
-  complain mode.
+- **On Debian and Ubuntu** the launcher has an AppArmor profile of its own (`percona-mle`), and the workers run in
+  it stacked with `percona-mle-worker`, without mysqld's data, keys and configuration (see
+  [Install](../install/index.md)); like the server's profile, they are installed in complain mode.
 
 ```sql
 CREATE FUNCTION try_files() RETURNS TEXT LANGUAGE PYTHON AS $$

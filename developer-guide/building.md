@@ -8,9 +8,14 @@ language router (`component_lang_router`).
 
 - **A Percona Server tree, configured and built,** with the language router (`-DWITH_LANG_ROUTER=ON`, or `js_lang`
   enabled) and its unit-test libraries (GoogleTest).
-- **GraalVM Community JDK 25** (`MLE_JAVA_HOME`, default `$JAVA_HOME`): it compiles the worker and runs it, and its
-  `native-image` makes the native build.
-- **Maven**, and network access to Maven Central and GraalPy's wheel index (the worker's dependencies, numpy).
+- **GraalVM Community JDK 25** (`MLE_JAVA_HOME`, default `$JAVA_HOME`): it compiles the JVM worker and runs it. The
+  GraalVM version is `graalvm.version` in `worker/pom.xml` and `worker/python/pom.xml`; the README names the
+  matching JDK.
+- **Maven**, and network access to Maven Central and GraalPy's wheel index (the JVM worker's dependencies, numpy).
+- **For the CPython worker:** Python 3.12 or later with its development files (`python3-dev`, `python3-devel`), and
+  network access to PyPI (its numpy).
+- **For the V8 worker:** libnode with V8's headers (`libnode-dev`, `nodejs-devel`).
+- **For the API documentation** (optional): doxygen, and graphviz for diagrams.
 - **Linux** with Landlock ABI 6 or newer (kernel 6.12+) and cgroup v2, to run the tests.
 
 ## Configure and build
@@ -29,9 +34,13 @@ ninja -C BUILD-mle
 |---|---|---|
 | `MYSQL_SOURCE_DIR`, `MYSQL_BUILD_DIR` | | the server tree to build against (required) |
 | `MLE_JAVA_HOME` | `$JAVA_HOME` | the GraalVM JDK |
-| `MLE_PYTHON_NATIVE` | `OFF` | also build the Python-only native worker (Native Image; minutes and about 12 GB of RAM) |
+| `MLE_CPYTHON` | `ON` when Python 3.12+ with its headers is found | the CPython worker (`LANGUAGE CPYTHON`) |
+| `MLE_CPYTHON_NUMPY` | `numpy==2.4.4` | the numpy the CPython worker's site-packages get (a pip requirement) |
+| `MLE_V8` | `ON` when V8's headers and libnode are found | the V8 worker (`LANGUAGE JS`) |
+| `MLE_REQUIRE_ALL_WORKERS` | `OFF` | fail the configure step when the CPython or the V8 worker cannot be built (release builds), instead of leaving its package out |
 | `MLE_BUILD_JDK` | `OFF` | a trimmed GraalVM runtime (`jlink`) for the `percona-mle-jdk` package |
 | `MLE_SELINUX` | `ON` with `selinux-policy-devel` | the SELinux policy module (RPM) |
+| `MLE_APPARMOR` | `ON` where `/etc/apparmor.d` exists | the AppArmor profiles (DEB) |
 | `MLE_LINK_INTO_SERVER_BUILD` | `ON` | link the built component into the server build |
 | `MLE_DEBUG_BUILD_DIR` | | a release build packages the debug variants from this debug build (the server's debug layout) |
 | `MLE_WITH_UNIT_TESTS` | `ON` | the GoogleTest binaries |
@@ -40,9 +49,9 @@ ninja -C BUILD-mle
 
 ## What the build does
 
-1. **C++:** `component_mle.so`, `libmle_host` (static), `mle_launcher`, `mle_worker` (the bootstrap), the unit tests,
-   `mle_harness`.
-2. **The worker jar:** Maven builds `mle-worker.jar` with its dependencies (GraalJS, GraalPy, the Truffle runtime;
+1. **C++:** `component_mle.so`, `libmle_host` (static), `mle_launcher`, `mle_worker` (the JVM worker's bootstrap),
+   `mle_cpython_worker` and `mle_v8_worker` (when enabled), the unit tests, `mle_harness`.
+2. **The JVM worker's jar:** Maven builds `mle-worker.jar` with its dependencies (GraalJS, GraalPy, the Truffle runtime;
    the GraalVM version is in `worker/pom.xml`).
 3. **Language resources:** `Setup` extracts GraalPy's and GraalJS's resources into the build tree.
 4. **The numpy venv:** the GraalPy Maven plugin builds a virtual environment with numpy (`worker/python/pom.xml`).
@@ -50,13 +59,18 @@ ninja -C BUILD-mle
    builds an AOT cache from it; workers start about twice as fast with it. It belongs to one JDK and one set of
    jars and JVM options, so it is not installed: `mle_aot_cache` rebuilds it on the target (the packages run it).
    The JVM options it is built with must match `host/defaults.cc` (`-XX:+UseSerialGC -XX:-UseJVMCICompiler`).
-6. **The native build** (`MLE_PYTHON_NATIVE=ON`): `worker/native/build-native.sh` runs `native-image --shared` on
-   the jar without GraalJS, producing `libmleworker.so`; `mle_worker` loads it instead of the JVM.
+6. **The CPython worker** (`MLE_CPYTHON=ON`): the executable, its Python code (`worker/cpython/python`) and numpy
+   from PyPI (`MLE_CPYTHON_NUMPY`) in its `site-packages`. In a build tree the Python code is linked, not copied: an
+   edit needs no build, the next worker reads it.
+7. **The V8 worker** (`MLE_V8=ON`): the executable, with `api.js` and `sql.js` embedded, linked to the
+   distribution's libnode.
 
 The installed layout under `<plugin_dir>/mle/` (`mle.dir`): `mle_launcher`, `mle_worker`, `mle-worker.jar` and `deps/`
-(its jars), `resources/` (the languages' resources, Python's standard library), `python-venv/` (numpy), `mle.aot`
-(the AOT cache), `mle_aot_cache`, `mle_package`, `native/` (`libmleworker.so`, the native build), `jdk/` (the trimmed
-JDK, if packaged), `packages/` (the DBA's packages, unless `mle.package_dir` is elsewhere).
+(its jars), `resources/` (the languages' resources, GraalPy's standard library), `python-venv/` (numpy), `mle.aot`
+(the AOT cache), `mle_aot_cache`, `mle_package`, `cpython/` (`mle_cpython_worker`, its Python code and
+`site-packages`), `v8/` (`mle_v8_worker`), `jdk/` (the trimmed JDK, if packaged), `packages/` (the DBA's packages,
+unless `mle.package_dir` is elsewhere). The build tree has the same layout, as links, in its own
+`plugin_output_directory/mle`.
 
 ## Packages
 
@@ -66,16 +80,18 @@ One package per install component (`cmake --install BUILD-mle --component <c>`):
 | Package | Contents |
 |---|---|
 | `percona-mle-common` | `component_mle`, `mle_launcher`, `mle_worker` |
-| `percona-mle` | the JVM build: the worker jar, runtime jars, JavaScript and Java |
-| `percona-mle-jdk` | the trimmed GraalVM runtime |
-| `percona-mle-python-runtime` | Python's standard library and the numpy venv (both builds) |
-| `percona-mle-python` | GraalPy for the JVM build |
-| `percona-mle-python-native` | the native build |
+| `percona-mle-apparmor` | the AppArmor profiles (DEB) |
+| `percona-mle` | the JVM worker: the worker jar, runtime jars, JavaScript and Java |
+| `percona-mle-jdk` | the trimmed GraalVM runtime (`MLE_BUILD_JDK=ON`) |
+| `percona-mle-python-runtime` | GraalPy's standard library and the numpy venv |
+| `percona-mle-python` | GraalPy for the JVM worker |
+| `percona-mle-cpython` | the CPython worker, its Python code and numpy |
+| `percona-mle-v8` | the V8 worker (needs the distribution's libnode) |
 | `percona-mle-tools` | `mle_package` |
 | `percona-mle-selinux` | the SELinux policy module (RPM) |
 
 Package scripts (`packaging/`) run `mle_aot_cache` when the JDK, jars or Python change (Debian triggers, RPM file
-triggers).
+triggers); the AppArmor package's `postinst` includes MLE's rules for mysqld from `local/usr.sbin.mysqld`.
 
 ## Docker images
 
@@ -87,4 +103,15 @@ docker/build-image.sh --tools <server release build> <MLE release build>
 It installs the server and MLE components into an image (`percona-mle:dev`), with `docker/my.cnf`
 (`mle.console = WARNINGS`, the package volume) and `mle-entrypoint.sh` (initialises the data directory, installs the
 components, creates the `app` account); `--tools` also builds `percona-mle-tools:dev` with `mle_package`.
-`docker/compose.yaml` runs both. The images don't include the native build.
+`docker/compose.yaml` runs both. The image includes the CPython and V8 workers when the build has them.
+
+## API documentation
+
+```sh
+ninja -C BUILD-mle mle_docs
+```
+
+Not built by default. It writes `BUILD-mle/docs/cpp/html/index.html` (Doxygen over the C++ code and the CPython
+worker's Python, with `REVIEWING.md` as the main page and the specification) and `BUILD-mle/docs/java/index.html`
+(Javadoc of the JVM worker, package-private and private members included); each directory has a `warnings.log` of
+comment errors. Without doxygen only the Javadoc is built.

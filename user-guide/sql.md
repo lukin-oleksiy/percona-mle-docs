@@ -91,7 +91,10 @@ ERROR 5003 (45003): too many orders for ann
 
 - The routine runs in the caller's transaction: without `startTransaction()`, its changes are part of whatever the
   caller does (and of `autocommit`).
-- `setSavepoint()`, `rollbackTo(name)`, `releaseSavepoint(name)` work as in SQL.
+- `setSavepoint()`, `rollbackTo(name)`, `releaseSavepoint(name)` work as in SQL; `setSavepoint()` without a name
+  makes one up and returns it.
+- `autocommit()` gives the session's `autocommit` (1 or 0); `autocommit(on)` sets it: `null` (`None`), `false`,
+  `0`, `NaN`, `0n` and `''` turn it off, any other value (a huge integer too) on.
 - Statements and their changes are binary-logged and replicated as for an SQL procedure; the replica needs no MLE.
 
 ## Many rows at once: executeMany
@@ -142,9 +145,10 @@ ERROR 5001 (45000): row 0: Duplicate entry '0' for key 'scores.PRIMARY'
 - It saves the trip from the routine to mysqld per row: for rows with a VECTOR(768), 1,000 rows took 47 ms
   instead of 52 ms (exp note 51).
 - **Multi-row statements:** an `INSERT` or `REPLACE` of one row of values (each a `?`, `NULL`, `DEFAULT` or a
-  literal; optionally `AS alias` and `ON DUPLICATE KEY UPDATE` without `?`) into an InnoDB table, with 256 rows
-  or more, runs as statements of up to 1,000 rows, as Connector/J's `rewriteBatchedStatements` does: the server
-  then starts one statement per chunk, not per row (1,000 small rows: 11 ms instead of 13 ms; exp note 52).
+  literal; optionally `AS alias` and `ON DUPLICATE KEY UPDATE` without `?`) into an InnoDB table, under a strict
+  `sql_mode` (`STRICT_TRANS_TABLES` or `STRICT_ALL_TABLES`, as by default; a routine runs in the `sql_mode` it was
+  created with), with 256 rows or more, runs as statements of up to 1,000 rows, as Connector/J's
+  `rewriteBatchedStatements` does: the server then starts one statement per chunk, not per row (1,000 small rows: 11 ms instead of 13 ms; exp note 52).
   Smaller batches don't win back the cost of preparing the longer statement in every call. Affected rows, triggers and row events stay the same, and so do the
   error rules above (a failing chunk is repeated row by row to find the row). What you can notice: `NOW()` and
   `CURRENT_TIMESTAMP` defaults have one value per statement, and `LAST_INSERT_ID()` afterwards is the first id of
@@ -182,6 +186,10 @@ CALL orders_of('bob');
 |  2 |  35.50 |
 +----+--------+
 ```
+
+A procedure called through the routine API (`session.getSchema(name).getProcedure(name)`) sends its result sets
+to the client when the session's `passResultToClient` is set (`session.setOptions(...)`); otherwise they are
+dropped. `executeMany` refuses the option.
 
 ## Many rows into numpy: fetch_columns
 
@@ -241,7 +249,7 @@ SELECT @r;
 |---|---|---|
 | `passResultToClient` | `true`, `false` | a statement |
 | `integerType` | `UNSAFE_STRING` (default), `UNSAFE_BIGINT`, `STRING`, `BIGINT` | JavaScript: how integers beyond 2<sup>53</sup> arrive |
-| `decimalType` | `STRING` (default), `NUMBER` | JavaScript: how `DECIMAL` arrives |
+| `decimalType` | `STRING` (default), `NUMBER` | how `DECIMAL` arrives: JavaScript string or number; Python `Decimal` or `float` (in rows; arguments are always `Decimal`) |
 | `charsetName` | `utf8mb4` | a statement |
 | `batchRewrite` | `true` (default), `false` | `executeMany`: may run the rows as multi-row statements |
 
@@ -256,9 +264,12 @@ Options go with a statement (`runSql(sql, params, options)`, `prepare(sql, optio
 | `mle.sql_statements_max` | 1024 | statements a call keeps open |
 | `mle.sql_call_results_max` | 0: four times `mle.sql_result_max` | memory that the results of a call's open statements may hold in the server, nested calls included |
 
+A result set has at most 4096 columns: a statement whose result has more fails with an SQL error ("a result set of
+4097 columns: MLE passes at most 4096 to routines").
+
 Rows reach the routine in chunks as it fetches them, so the routine holds only what it keeps. The server holds one
-result at a time: rows left unread when the routine runs its next statement are read into the routine's worker
-first (close a result you do not need). For results larger
+result of a statement run from text (`runSql`, `sql().execute()`) at a time: rows left unread when the routine runs
+its next statement are read into the routine's worker first (close a result you do not need). For results larger
 than `mle.sql_result_max`, read them in parts (ranges of a key) or raise the setting.
 
 A prepared statement keeps its last result in the server until it is executed again or closed

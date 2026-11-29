@@ -251,8 +251,9 @@ SELECT mle_eval('java', 'Math.max(3, 7)') AS java;
 +------+
 ```
 
-- The language is `javascript`, `python` or `java` (any case). Python and Java show values as their `repr` and
-  `toString`; JavaScript shows arrays and objects as JSON.
+- The language is `javascript`, `python`, `java`, `js` (the V8 worker) or `cpython` (any case), one that
+  `mle.languages` enables. Python and Java show values as their `repr` and `toString`; JavaScript shows arrays and
+  objects as JSON.
 - In Java the code is either an expression or statements (`int s = 0; for (...) s += i; System.out.println(s);`).
 - In SQL string literals, `\n` is a new line, as above.
 - Errors are reported as in routines, with `mle_eval` as the routine's name:
@@ -265,8 +266,8 @@ Limits:
 - **No state between calls.** Each call starts afresh, like a routine's call: a variable set in one call is not
   there in the next. Imports are cached by the worker, so importing a large library again is fast.
 - It needs the language's privilege to create routines (`CREATE_PYTHON_ROUTINE`, `CREATE_JAVASCRIPT_ROUTINE`,
-  `CREATE_JAVA_ROUTINE`): the same code could be put in a routine. It runs in the session's worker, in the same
-  sandbox and under the same memory limits as routines, and `KILL` stops it.
+  `CREATE_JAVA_ROUTINE`, `CREATE_JS_ROUTINE`, `CREATE_CPYTHON_ROUTINE`): the same code could be put in a routine. It
+  runs in the session's worker, in the same sandbox and under the same memory limits as routines, and `KILL` stops it.
 
 ## Common mistakes
 
@@ -276,9 +277,9 @@ Limits:
 | JavaScript: `ReferenceError: x is not defined` | a misspelt name, or an assignment without `let`/`const` (strict mode) |
 | A result of `NULL` where a value was expected | a JavaScript function that ends without `return`; a Python body without `return` |
 | `Java> ... cannot find symbol` at `CREATE` | a class without its package: bodies have no `import` lines, so write `java.util.Map` (common `java.util`, `java.math` and `java.time` classes are already imported) |
-| a call that is slow the first time | the worker compiles the routine on its first call in a session; later calls are fast |
+| a call that is slow the first time | a worker compiles the routine on its first call and optimises it while it runs; later calls, also in the account's later sessions on the same worker, are fast |
 
 ## What is not there yet
 
-There is no step-by-step debugger: breakpoints and variable inspection in the routine's source are planned after the
-proof of concept. Until then, print values (with `mle.console = WARNINGS`) and try pieces with `mle_eval`.
+There is no step-by-step debugger: breakpoints and variable inspection in the routine's source are planned for a later
+release. Until then, print values (with `mle.console = WARNINGS`) and try pieces with `mle_eval`.

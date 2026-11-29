@@ -7,9 +7,10 @@ What MLE doesn't do (yet), and the edges to know about. MLE is an MVP.
 - **Linux only, x86-64.** Workers are sandboxed with Landlock (kernel 6.12 or newer) and seccomp; on RHEL-like
   systems Landlock must be enabled on the kernel command line.
 - **A per-worker memory limit needs a delegated cgroup** (systemd `Delegate=yes`, or a privileged container).
-  Without it, workers have only the Java heap limit.
+  Without it, JVM and V8 workers have only their heap limits, and CPython workers none.
 - **The CPython worker** runs `LANGUAGE CPYTHON` routines only: they cannot call JavaScript or Java, use libraries
-  of other languages or the GraalVM-only helpers (the Java helper library runs in the JVM worker).
+  of other languages or the GraalVM-only helpers (the Java helper library runs in the JVM worker). The V8 worker
+  (`LANGUAGE JS`) likewise runs JavaScript alone, without the helper library.
 
 ## Routines
 
@@ -22,10 +23,12 @@ What MLE doesn't do (yet), and the edges to know about. MLE is an MVP.
 - **numpy from JavaScript and Java:** module functions take JavaScript and Java arrays, but the methods of a numpy
   array take numpy arrays or Python lists (`a.dot(np.array(b))`).
 - **JavaScript is not Node.js:** no `fs`, `process`, `http` or timers (`setTimeout`).
-- **Python C extensions** need a GraalPy build (GraalPy's binary wheels, or a build from source).
+- **Python C extensions** in `LANGUAGE PYTHON` need a GraalPy build (GraalPy's binary wheels, or a build from
+  source); `LANGUAGE CPYTHON` uses ordinary CPython wheels.
 - **`mle_eval`** can't run SQL and keeps nothing between calls.
-- **JavaScript `await`:** a routine whose text contains the word `await`, also in a comment or a string, is
-  compiled as an asynchronous function, and such a routine can't be called from the SQL of another routine.
+- **JavaScript `await`:** a routine with `await` at the top level of its body (not in a nested function, a string
+  or a comment) is compiled as an asynchronous function. In `LANGUAGE JAVASCRIPT` such a routine can't be called
+  from the SQL of another routine of the same worker (its promise cannot settle); in `LANGUAGE JS` (V8) it can.
 - **JavaScript built-ins are shared by a worker's calls:** every call has fresh global variables, but a change to a
   built-in object (`Array.prototype`, `JSON`) stays for the account's worker.
 - **JavaScript `Date` local time** (`getHours()`, `toString()`) is in the server's system time zone, while
@@ -48,12 +51,15 @@ What MLE doesn't do (yet), and the edges to know about. MLE is an MVP.
 
 ## Performance
 
-- **A call costs about a microsecond and a half** (a stored SQL function: about one). It doesn't matter for a call
-  that does real work; for a trivial function called on millions of rows, SQL is cheaper.
+- **A call costs about 1.2–1.3 µs** (a stored SQL function: about 1.1). It doesn't matter for a call that does real
+  work; for a trivial function called on millions of rows, SQL is cheaper.
 - **Warm-up:** a worker's first calls run before the JIT compiler has optimised them (seconds of CPU for heavy code).
-  The pool and the per-account worker cache keep workers warm between sessions.
-- **A new JVM worker starts in about 2.5 s**; the pool (`mle.pool_size`) hides it for new sessions.
-- **Memory:** a JVM worker that uses Python and numpy needs about 0.5–0.6 GB; the CPython worker about 30 MB (see
+  The pool and the per-account worker cache keep workers warm between sessions. A session's first call of a
+  JavaScript or Python routine compiles it, even in a worker from the cache (for a 600-line routine about 100 ms in
+  GraalPy, 11 ms in CPython, 5 ms in GraalJS); Java routines stay compiled in a kept worker (up to 64).
+- **A new JVM worker answers its first call in 0.6–0.7 s** (Java, JavaScript; about 2 s for Python); the pool
+  (`mle.pool_size`) hides it for new sessions.
+- **Memory:** a JVM worker that uses Python and numpy needs about 0.5–0.7 GB; the CPython worker about 30 MB (see
   [Configuration and sizing](configuration.md)).
 - **numpy memory in GraalPy** is freed by Java's garbage collector, which the worker runs itself near
   `mle.memory_max`; above 90 % of it the kernel slows the worker down until the collector catches up. On a host whose
@@ -78,6 +84,8 @@ What MLE doesn't do (yet), and the edges to know about. MLE is an MVP.
 - **The largest result** of a statement a routine runs is `mle.sql_result_max` (64 MB); read larger results in
   parts (ranges of a key) or raise the setting.
 - **A routine's result** (with what it printed) and each statement it sends are limited to 64 MB.
+- **A result set of more than 4096 columns** is an SQL error for the routine ("a result set of N columns: MLE passes
+  at most 4096 to routines").
 - **Python `VECTOR` arguments** are read-only numpy arrays, valid during the call (`copy()` to keep or change one).
 - **A column named like a method of a row** (`getField`, `toArray`; in Python a list method such as `count`) is
   not an attribute of the row: read it with `row.getField('count')`.

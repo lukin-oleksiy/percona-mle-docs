@@ -24,8 +24,9 @@ SELECT add_vat(100, 20) AS gross;
 ```
 
 - **The parts:** name, parameters, `RETURNS` (functions), the usual characteristics (`DETERMINISTIC`,
-  `SQL SECURITY`, `COMMENT`, ...), `LANGUAGE JAVASCRIPT`, `PYTHON` or `JAVA`, optionally `USING` libraries, and the
-  body between `$$` and `$$`.
+  `SQL SECURITY`, `COMMENT`, ...), `LANGUAGE JAVASCRIPT`, `PYTHON` or `JAVA` (or `CPYTHON` and `JS`, which run
+  Python and JavaScript in workers of their own: see [Three kinds of worker](#three-kinds-of-worker)), optionally
+  `USING` libraries, and the body between `$$` and `$$`.
 - **Parameters** are variables of the body, of the language's types (each language page has the table: a
   `DECIMAL` is a `Decimal` in Python, a string in JavaScript, a `BigDecimal` in Java). The result is converted back
   to the declared SQL type.
@@ -111,7 +112,8 @@ SELECT gross_js(100) AS gross;
 
 Libraries can be written in JavaScript, Python or Java, and a routine can use a library of any of the three
 languages, as well as the other languages' packages, numpy and Java classes: see
-[Languages together](polyglot.md). The [Libraries](libraries.md) page has the rules.
+[Languages together](polyglot.md). `LANGUAGE CPYTHON` and `JS` routines use libraries of their own language only.
+The [Libraries](libraries.md) page has the rules.
 
 Third-party packages (npm, PyPI, Maven) are installed by the DBA with `mle_package`, not by routines: see the
 [tutorial](../tutorial/index.md#7-third-party-packages-the-dba).
@@ -121,14 +123,16 @@ Third-party packages (npm, PyPI, Maven) are installed by the DBA with `mle_packa
 Routines don't run inside mysqld. They run in **workers**: separate processes, sandboxed by the operating system,
 that MLE starts and stops.
 
-- **A worker per session and account.** A session gets a worker when it first calls a routine, for the account the
-  routine runs as: its definer, or the caller with `SQL SECURITY INVOKER`. Routines of different accounts never share
-  a worker, so one account's code can't see another's data. An `SQL SECURITY INVOKER` routine that another account
-  defined runs with the caller's privileges but in a worker of its own, apart from the caller's own routines.
+- **A worker per session, account and worker kind.** A session gets a worker when it first calls a routine, for the
+  account the routine runs as: its definer, or the caller with `SQL SECURITY INVOKER`. Routines of different accounts
+  never share a worker, so one account's code can't see another's data. An `SQL SECURITY INVOKER` routine that
+  another account defined runs with the caller's privileges but in a worker of its own, apart from the caller's own
+  routines.
 - **SQL goes back to the server,** in the caller's session: the same transaction, the same locks, the same
   privileges as an SQL routine of the same account.
 - **The sandbox:** a routine can't read or write files, open network connections, start programs or see other
-  processes. It gets the memory the DBA allows (`mle.memory_max`); `KILL` stops it.
+  processes. It gets the memory the DBA allows (`mle.memory_max`, `mle.cpython_memory_max`, `mle.v8_memory_max`);
+  `KILL` stops it.
 - **A worker that fails** (out of memory, a crash in a native library) ends with an error for that call; mysqld and
   other sessions go on.
 
@@ -139,7 +143,7 @@ that MLE starts and stops.
 | Variables of the body, and what it stores in global variables | one call |
 | The last call's output and traceback (`mle_session_state('last_output')`, `'traceback'`) | until the next call |
 | Output (`print`, `console.log`): `mle_session_state('stdout')`, `'stderr'` | the session |
-| Loaded routines | the session |
+| Loaded routines | the session (compiled Java routines: the worker, up to 64) |
 | Libraries' module state, Python modules, Java static fields | the worker: it can be kept after the session and serve later sessions of the **same account** |
 
 Every call starts with fresh global variables:
@@ -186,20 +190,23 @@ time (a memory limit, `mle_session_reset()`, a restart), and the next one starts
 
 | To | Needs |
 |---|---|
-| create a routine or a library in a language | `CREATE ROUTINE` on the schema and `CREATE_JAVASCRIPT_ROUTINE`, `CREATE_PYTHON_ROUTINE` or `CREATE_JAVA_ROUTINE` |
+| create a routine or a library in a language | `CREATE ROUTINE` on the schema and `CREATE_JAVASCRIPT_ROUTINE`, `CREATE_PYTHON_ROUTINE`, `CREATE_JAVA_ROUTINE`, `CREATE_CPYTHON_ROUTINE` or `CREATE_JS_ROUTINE` (the last shared with js_lang) |
 | call a routine | `EXECUTE`, as for SQL routines |
 | change what MLE may use (memory, languages, packages) | the DBA: system variables and `mle_package` |
 
 The language privileges are separate because code in these languages can do much more than SQL can (compute,
 parse, call libraries), within the sandbox.
 
-## Two builds
+## Three kinds of worker
 
-The DBA installs one of two builds (see [Install](../install/index.md)):
+A routine's `LANGUAGE` picks the kind of worker that runs it; the DBA installs the kinds a server needs (see
+[Install](../install/index.md)):
 
-- **The JVM build** runs all three languages in one worker, where each can call the others' code (see
-  [Languages together](polyglot.md)).
-- **The Python-only native build** runs only Python routines, with about half the memory per worker and workers
-  that start about ten times faster.
+- **The JVM worker** (GraalVM) runs `LANGUAGE JAVASCRIPT`, `PYTHON` and `JAVA` in one process, where each language
+  can call the others' code (see [Languages together](polyglot.md)), with the helper library.
+- **The CPython worker** runs `LANGUAGE CPYTHON` on the distribution's Python with numpy: a few tens of MB per
+  worker instead of hundreds, and a much faster start, but no other languages.
+- **The V8 worker** runs `LANGUAGE JS` on the distribution's libnode, small and fast to start likewise; `JS` is the
+  language name js_lang uses, and `lang_router.language_map` says which component runs it.
 
 The status variable `mle_languages_supported` lists the languages the server runs.

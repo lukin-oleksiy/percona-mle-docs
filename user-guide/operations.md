@@ -32,16 +32,16 @@ SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_status
 
 | Watch | Meaning |
 |---|---|
-| `mle_workers` against `mle.max_workers` | workers held by sessions now; at the limit, new calls fail (error 6112) |
-| `mle_pool_idle` | workers ready for new sessions; 0 for long means sessions wait for new workers (seconds on the JVM build) |
+| `mle_workers` against `mle.max_workers` | workers held by sessions now (one per session, account and worker kind); at the limit, new calls fail (error 6112) |
+| `mle_pool_idle` | workers ready for new sessions, in all pools; 0 for long means sessions wait for new workers (up to seconds for a JVM worker) |
 | `mle_workers_spawned` growing fast | workers are not reused: short sessions with the cache full or off, or workers retired (threads left, failures) |
 | `mle_worker_failures` | workers lost: crashes in native code, memory limit, killed after `KILL`; the error log says why |
 | `mle_oom_errors` | calls that ran out of memory (Java heap or the cgroup limit) |
-| `mle_worker_memory_gcs` | collections the worker started itself to stay within `mle.memory_max` (numpy-heavy loops) |
+| `mle_worker_memory_gcs` | collections JVM workers started themselves: to stay within `mle.memory_max` (numpy-heavy loops), and idle trims (`mle.idle_trim_ms`) |
 | `mle_cgroup` | `ON` when workers have their own memory limit (`mle.memory_max`) |
 
-The workers are processes of their own (`mle_worker`, children of `mle_launcher`), so the usual OS tools show their
-CPU and memory: `top`, `ps`, `systemd-cgtop` with cgroups.
+The workers are processes of their own (`mle_worker`, `mle_cpython_worker`, `mle_v8_worker`, children of
+`mle_launcher`), so the usual OS tools show their CPU and memory: `top`, `ps`, `systemd-cgtop` with cgroups.
 
 ## Stopping a routine
 
@@ -59,8 +59,8 @@ SELECT /*+ MAX_EXECUTION_TIME(500) */ spin();
 ERROR 3024 (HY000): Query execution was interrupted, maximum statement execution time exceeded
 ```
 
-A routine stuck in native code that doesn't stop within `mle.interrupt_grace_ms` (1 s) has its worker killed; the
-session's next call gets a new one.
+A routine stuck in native code that doesn't stop within `mle.interrupt_grace_ms` (1 s by default, at least 100 ms)
+has its worker killed; the session's next call gets a new one.
 
 ## Errors
 
@@ -77,18 +77,18 @@ session's next call gets a new one.
 ## The error log
 
 MLE writes to the server's error log when a worker is lost (with the reason: signal, memory limit, exit), when the
-engine (re)starts, and when a setting can't take effect (no delegated cgroup, say). Routine errors that reach the
-client are not logged.
+engine (re)starts, and when a setting can't take effect (no delegated cgroup, or `numpy` in `mle.pool_prewarm` for
+a worker kind that cannot import numpy, say). Routine errors that reach the client are not logged.
 
 ## Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| The first call of a session takes seconds | `mle_pool_idle` is 0: raise `mle.pool_size`; on the JVM build a new worker takes about 2.5 s |
+| The first call of a session takes seconds | `mle_pool_idle` is 0: raise the pool size of that kind (`mle.pool_size` for JVM workers); a new JVM worker takes 0.6–2 s to its first call |
 | The first Python call of a session is slow | `mle.pool_prewarm` should include `python` (or `numpy`) |
-| Calls fail with 6112 | `mle.max_workers`; sessions hold a worker per account until they end or call `mle_session_reset()` |
+| Calls fail with 6112 | `mle.max_workers`; sessions hold a worker per account and worker kind until they end or call `mle_session_reset()` |
 | `MLE> the worker died` | the error log; for memory, `mle.memory_max` and the routine's data; for crashes, the native library the routine used |
 | `mle.memory_max` has no effect | `mle_cgroup` is `OFF`: mysqld needs a delegated cgroup (systemd `Delegate=yes`) |
 | New packages are not seen | `SELECT mle_packages_refresh()` after `mle_package install` |
-| `SET GLOBAL mle.pool_size` is refused | sessions hold workers; these settings restart the engine |
+| `SET GLOBAL mle.pool_size` is refused | a session holds a worker; the settings marked "restarts" in [Reference](reference.md) restart the engine |
 | `UNINSTALL COMPONENT` is refused | sessions are still connected; disconnect them first |

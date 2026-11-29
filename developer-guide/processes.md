@@ -5,14 +5,20 @@
 
 `component_mle`'s engine (`engine.cc`) owns the launcher and the workers:
 
-- **Start:** `INSTALL COMPONENT` starts it (`engine_start`): it picks the build (`mle.worker`), finds the cgroup base
-  (`AUTO`: the parent of mysqld's own cgroup, if mysqld may manage it), describes the worker class (executable, JVM
-  options, prewarm list, limits) and starts the launcher. If the engine can't start, `INSTALL` fails.
-- **Restart:** variables that shape workers (`mle.memory_max`, `heap_max`, `malloc_mmap_threshold`, `pool_size`,
-  `pool_prewarm`, `vector_threads`) restart the engine. That is refused while sessions hold workers. A restart bumps the generation:
-  workers of the old generation are not cached.
+- **Start:** `INSTALL COMPONENT` starts it (`engine_start`): it finds the worker kinds installed in `mle.dir` (the
+  JVM worker, `cpython/`, `v8/`; one that is installed but cannot run, such as a wrong `mle.java_home`, fails the
+  start), finds the cgroup base (`AUTO`: the parent of mysqld's own cgroup; the launcher checks that it is
+  delegated), describes one worker class per kind (`host/defaults.cc`: executable, arguments and JVM options, the
+  prewarm list, limits, the paths the sandbox opens) and starts the launcher. If the engine can't start, `INSTALL`
+  fails.
+- **Restart:** variables that shape workers restart the engine: the JVM worker's `mle.memory_max`, `heap_max`,
+  `pool_size`, `pool_prewarm`, `vector_threads`, `idle_trim_ms`, `malloc_mmap_threshold`, and the native workers'
+  `mle.cpython_memory_max`, `cpython_pool_size`, `v8_memory_max`, `v8_heap_max`, `v8_pool_size`. That is refused
+  while sessions hold workers. A new launcher replaces the old one: workers of the old engine are not kept for reuse.
 - **A dead launcher** is restarted on the next request, at most once a second.
-- **`mle_packages_refresh()`** restarts the engine too, so new workers see the package directory.
+- **`mle_packages_refresh()`** starts a new launcher too, so new workers see the package directory.
+- **numpy in `mle.pool_prewarm`** is dropped, with a warning in the error log, for a worker kind that cannot import
+  numpy (no venv or site-packages with it): otherwise every pool start of that kind would fail.
 
 ## The launcher
 
@@ -22,14 +28,18 @@ the first datagram). The launcher is single-threaded: a poll loop over that sock
 - **Spawning a worker** (`spawn`):
   1. a sealed memfd for the mailbox, with its header written;
   2. a `SOCK_SEQPACKET` control socket pair and an error pipe;
-  3. a cgroup leaf (`memory.max`, `memory.swap.max = 0`, `memory.oom.group = 1`, `pids.max`);
+  3. a cgroup leaf (`memory.max`, `memory.swap.max = 0`, `memory.oom.group = 1`, `pids.max`; for JVM workers also
+     `memory.high` at 90 % of `memory.max`, so that the kernel throttles a worker whose garbage collector has numpy
+     memory to free instead of killing it);
   4. `clone3(CLONE_PIDFD | CLONE_INTO_CGROUP)`, or `clone(CLONE_PIDFD)` where container runtimes refuse `clone3`
      (the child then joins the cgroup itself);
   5. in the child: parent-death signal, signals reset, descriptors 0–2 to `/dev/null`, 3 = mailbox, 4 = control, a
-     file-descriptor limit, no core dumps, `oom_score_adj = 1000`, Landlock, then `execve` of `mle_worker`;
+     file-descriptor limit, no core dumps, `oom_score_adj = 1000`, Landlock, then `execve` of the class's executable
+     (`mle_worker`, `mle_cpython_worker` or `mle_v8_worker`);
   6. the launcher waits on the error pipe until `exec` succeeded.
-- **The pool:** the launcher keeps `mle.pool_size` workers started per class, refilling one per loop turn; a class
-  whose pool workers keep dying (three times) stops being refilled.
+- **The pools:** the launcher keeps workers started for each class (`mle.pool_size`, `mle.cpython_pool_size`,
+  `mle.v8_pool_size`), refilling one per loop turn; a class whose pool workers keep dying (three times in a row)
+  stops being refilled.
 - **Handing out** (`acquire`): the mailbox, the control socket and the pidfd go to mysqld with `SCM_RIGHTS`; the
   launcher closes its copies and only reaps the worker (exit status, OOM kills) later.
 - **mysqld gone:** on EOF the launcher kills every worker.
@@ -38,28 +48,34 @@ the first datagram). The launcher is single-threaded: a poll loop over that sock
 
 | Layer | Where | What |
 |---|---|---|
-| Landlock (ABI 6+) | `launcher/child.cc` | read and execute: system libraries and MLE's files; read: a short list; nothing writable; mysqld's plugin and data directories hidden; TCP bind/connect handled (none allowed); abstract Unix sockets and signals scoped to the worker |
-| seccomp | `worker/bootstrap/seccomp.cc` | a deny list: other architectures; new processes (`fork`, `vfork`, `exec`; `clone` only for threads, `clone3` refused); sockets except `AF_UNIX` socket pairs; `ptrace` and other processes' memory; signals to other processes; namespaces, mounts, keys, BPF, io_uring, userfaultfd, perf events, modules; `prctl` can't undo the dumpable and parent-death settings |
-| cgroup | `launcher/cgroup.cc` | memory (no swap; the whole worker is killed on OOM), number of tasks |
-| `PR_SET_DUMPABLE 0` | bootstrap | no core dumps or `/proc` access to the worker's memory by others |
+| Landlock (ABI 6+) | `launcher/child.cc` | read and execute: system libraries and the class's files; read: a short list; nothing writable; mysqld's plugin and data directories hidden; TCP bind/connect handled (none allowed); abstract Unix sockets and signals scoped to the worker |
+| seccomp | `worker/bootstrap/seccomp.cc` | the same filter in every worker kind, installed before any guest code. A deny list: other architectures; new processes (`fork`, `vfork`, `exec`; `clone` only for threads, `clone3` refused); sockets except `AF_UNIX` socket pairs; `ptrace` and other processes' memory; signals to other processes; namespaces, mounts, keys, BPF, io_uring, userfaultfd, perf events, modules; `prctl` can't undo the dumpable and parent-death settings |
+| cgroup | `launcher/cgroup.cc` | memory (no swap; the whole worker is killed on OOM; JVM workers throttled at 90 %), number of tasks |
+| `PR_SET_DUMPABLE 0` | each worker's `main.cc` | no core dumps or `/proc` access to the worker's memory by others |
 | SELinux (RHEL) | `packaging/selinux/percona_mle.te` | `mysqld_t` → `mle_launcher_t` → `mle_worker_t` (`execmem` for the JIT compilers only there) |
-| polyglot access | `Polyglot.builder` | JavaScript and Python: host access to Java objects but no class loading, reflection, threads, processes, JMX or the worker's classes; libraries from a read-only virtual file system |
+| AppArmor (Debian, Ubuntu) | `packaging/apparmor/` | the launcher in the profile `percona-mle`; workers stacked as `percona-mle//&percona-mle-worker` (they start with `no_new_privs`, so only a stack that keeps the launcher's profile is allowed) |
+| polyglot access (JVM worker) | `Polyglot` | JavaScript and Python: host access to Java objects but no class loading, reflection, threads, processes, JMX or the worker's classes; libraries from a read-only virtual file system |
 
-The bootstrap installs seccomp and then starts the JVM in the same process through JNI (`dlopen` of `libjvm`, or of
-the native image's `libmleworker.so`), on a thread with a known stack. Nothing is executed after the lockdown.
+The JVM worker's bootstrap installs seccomp and then starts the JVM in the same process through JNI (`dlopen` of
+`libjvm`), on a thread with a known stack. The CPython and V8 workers install the same filter before they start
+their runtime. Nothing is executed after the lockdown.
 
 ## Workers and sessions
 
-- **A session's workers:** one `Slot` per principal (`'user'@'host'`), holding the worker and the routines prepared
-  in it. The principal is computed for every call (the routine's definer or the invoker).
-- **Getting a worker** (`Session::worker_for`): reuse the session's, else the account's newest cached worker
-  (`engine_reuse_worker`), else a new one from the pool (`engine_new_worker`). `mle.max_workers` bounds workers held
-  by sessions (error 6112 beyond it).
-- **Releasing:** when the session ends (or `COM_CHANGE_USER`), its workers are released to the cache: the engine
-  sends `RESET` (routines dropped, the heap trimmed when idle) and keeps the worker for the same account, up to
-  `mle.worker_cache_size`, for `mle.worker_cache_timeout` seconds. A worker is not cached if it is tainted (a thread
-  left behind, out of memory), of an old generation, or its account was dropped (`DROP USER`, `RENAME USER`).
-  `mle_session_reset()` releases without caching.
+- **A session's workers:** one `Slot` per principal and worker kind, holding the worker (the host's `mle::Worker` knows
+  which routines are prepared in it). The principal (`docs/protocol.md` §1) is a pair of accounts: the routine's
+  definer, which owns the code, and the account of the security context in force (the definer, or the invoker for
+  `SQL SECURITY INVOKER`). It is kept per routine, kind and context account, and forgotten when an account is dropped,
+  renamed or created.
+- **Getting a worker** (`Session::worker_for`): reuse the session's, else the principal's newest kept worker of that
+  kind (`engine_reuse_worker`), else a new one from the pool (`engine_new_worker`). `mle.max_workers` bounds workers
+  held by sessions (error 6112 beyond it).
+- **Releasing:** when the session ends (or `COM_CHANGE_USER`), its workers are released: the engine sends `RESET`
+  (routines dropped, the heap trimmed when idle) and keeps the worker for the same principal and kind, up to
+  `mle.worker_cache_size`, for `mle.worker_cache_timeout` seconds. A worker is not kept if it is tainted (a thread
+  left behind, out of memory), of an old engine, or an account of its principal was dropped, renamed or possibly
+  created since (`DROP USER`, `RENAME USER`, `CREATE USER`; `accounts.cc`). `mle_session_reset()` releases without
+  keeping.
 - **A dead worker** is dropped; a nested call's worker is kept until the outermost request ends.
 
 ## The threat model
@@ -69,9 +85,10 @@ the native image's `libmleworker.so`), on a thread with a known stack. Nothing i
   host, and its failures must stay in its worker.
 - **The worker is untrusted by mysqld.** The host copies every message out of shared memory before validating and
   decoding it; sizes, counts and values are checked; a violation ends the worker. A worker can make mysqld allocate
-  at most `kMaxWorkerMessage` (64 MB) per message.
-- **What a routine can reach:** SQL as its account (through mysqld, with the account's privileges), the data passed
-  to it, and the state of its own worker (which belongs to one account). Not reachable: files, the network, other
-  processes, other accounts' workers.
+  at most `kMaxWorkerMessage` (64 MiB) per message, and the SQL it runs holds results within a per-call budget
+  (`mle.sql_call_results_max`, §10.7).
+- **What a routine can reach:** SQL as its principal's account (through mysqld, with that account's privileges), the
+  data passed to it, and the state of its own worker (which belongs to one principal). Not reachable: files, the
+  network, other processes, other principals' workers.
 - **Not covered:** CPU time (a routine can use its share until `KILL` or `MAX_EXECUTION_TIME`); side channels
   between workers on the same host.

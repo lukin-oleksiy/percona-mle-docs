@@ -27,42 +27,46 @@ workers MLE keeps ready. A worker's memory depends on its kind and on what its r
 
 | | one worker alone | each of eight at once | a new connection's first call: new worker / from the pool |
 |---|---:|---:|---:|
-| JVM worker, Java | 269 MB | 143 MB | 0.63 s / 53 ms |
-| JVM worker, JavaScript (GraalJS) | 325 MB | 210 MB | 0.71 s / 150 ms |
-| JVM worker, Python (GraalPy) | 576 MB | 425 MB | 2.1 s / 1.7 s |
-| JVM worker, Python with numpy | 590 MB | 510 MB | 4.1 s / 3.8 s |
-| CPython worker | 16 MB | 11 MB | 58 ms / 15 ms |
-| CPython worker with numpy | 31 MB | 22 MB | 228 ms / 188 ms |
-| V8 worker (`LANGUAGE JS`) | 38 MB | 10 MB | 30 ms / 9 ms |
+| JVM worker, Java | 271 MiB | 142 MiB | 0.63 s / 52 ms |
+| JVM worker, JavaScript (GraalJS) | 327 MiB | 207 MiB | 0.71 s / 150 ms |
+| JVM worker, Python (GraalPy) | 528 MiB | 429 MiB | 2.1 s / 1.7 s |
+| JVM worker, Python with numpy | 661 MiB | 505 MiB | 4.2 s / 3.8 s |
+| CPython worker | 16 MiB | 11 MiB | 58 ms / 16 ms |
+| CPython worker with numpy | 31 MiB | 22 MiB | 230 ms / 187 ms |
+| V8 worker (`LANGUAGE JS`) | 38 MiB | 10 MiB | 31 ms / 9 ms |
 
 (Proportional set size, PSS: workers of one kind share their code. Measured with the repository's `perf/bench.py` on
-an 8-core x86-64 laptop with Linux, 27 Nov 2026. `mle.pool_prewarm` sets GraalJS, GraalPy or numpy up in pool
+an 8-core x86-64 laptop with Linux, 29 Nov 2026. `mle.pool_prewarm` sets GraalJS, GraalPy or numpy up in pool
 workers, so that a session's first call does not wait for it: GraalJS then answers in about 20 ms. Routines that
 hold large data need more.)
 
 Peak memory is roughly:
 
-> (sessions calling routines at the same time × accounts per session) × memory per worker
-> \+ `mle.pool_size` × an idle worker + `mle.worker_cache_size` × an idle worker
+> (sessions calling routines at the same time × accounts per session × worker kinds they use) × memory per worker
+> \+ each kind's pool size (`mle.pool_size`, `mle.cpython_pool_size`, `mle.v8_pool_size`) × an idle worker of that
+> kind + `mle.worker_cache_size` × an idle worker
 
 ## Limits
 
 | Variable | Default | What it limits |
 |---|---|---|
-| `mle.memory_max` | 2 GB | each worker's memory (JVM, JavaScript, Python, numpy): a cgroup limit |
-| `mle.heap_max` | 512 MB | each worker's Java heap |
-| `mle.malloc_mmap_threshold` | 4 MB | allocations of at least this size in a worker (numpy arrays) are returned to the system as soon as they are freed; 0: glibc's adaptive default |
-| `mle.max_workers` | 64 | workers held by sessions at a time; beyond it calls fail (error 6112) |
-| `mle.languages` | `JAVASCRIPT,PYTHON,JAVA` | the languages routines may use; a list in `my.cnf` with a name MLE does not know enables none (the error log says so) |
+| `mle.memory_max` | 2 GB | each JVM worker's memory (JVM, JavaScript, Python, numpy): a cgroup limit |
+| `mle.heap_max` | 512 MB | each JVM worker's Java heap |
+| `mle.cpython_memory_max` | 1 GB | each CPython worker's memory: a cgroup limit |
+| `mle.v8_memory_max`, `mle.v8_heap_max` | 1 GB, 512 MB | each V8 worker's memory (a cgroup limit) and its JavaScript heap |
+| `mle.malloc_mmap_threshold` | 4 MB | allocations of at least this size in a JVM or CPython worker (numpy arrays) are returned to the system as soon as they are freed; 0: glibc's adaptive default |
+| `mle.max_workers` | 64 | workers held by sessions at a time, of all kinds; beyond it calls fail (error 6112) |
+| `mle.languages` | `JAVASCRIPT,PYTHON,JAVA,JS,CPYTHON` | the languages routines may use; a list in `my.cnf` with a name MLE does not know enables none (the error log says so) |
 
-- numpy's memory is freed by Java's garbage collector; when a call's memory grows, the worker makes it run a short
-  (young) collection (`mle_worker_memory_gcs`), and a full one only near the limit. Above 90 % of `mle.memory_max`
-  the kernel slows a JVM worker's allocations down (cgroup `memory.high`) until the collector catches up, instead
-  of killing the worker: on a host whose CPUs are all busy, a call that allocates large temporary arrays very fast
-  can take several times longer, but it is not killed for it. Leave headroom, or reuse arrays (`out=` arguments).
-- `mle.memory_max` needs a delegated cgroup (systemd `Delegate=yes` for mysqld's service, or a privileged container):
-  without one, MLE logs a warning and workers have only the Java heap limit. `SHOW STATUS LIKE 'mle_cgroup'` says
-  which is in effect.
+- In the JVM worker (GraalPy), numpy's memory is freed by Java's garbage collector; when a call's memory grows, the
+  worker makes it run a short (young) collection (`mle_worker_memory_gcs`), and a full one only near the limit.
+  Above 90 % of `mle.memory_max` the kernel slows a JVM worker's allocations down (cgroup `memory.high`) until the
+  collector catches up, instead of killing the worker: on a host whose CPUs are all busy, a call that allocates
+  large temporary arrays very fast can take several times longer, but it is not killed for it. Leave headroom, or
+  reuse arrays (`out=` arguments). The CPython worker frees numpy memory at once.
+- `mle.memory_max` and the other `*memory_max` limits need a delegated cgroup (systemd `Delegate=yes` for mysqld's
+  service, or a privileged container): without one, MLE logs a warning, JVM and V8 workers have only their heap
+  limits, and CPython workers none. `SHOW STATUS LIKE 'mle_cgroup'` says which is in effect.
 - A routine that runs out of memory fails its call: error 6113 (`JavaScript> Java heap space`, say) when the Java
   heap is full, error 6000 (`MLE> the worker died: ...`) when the worker goes over `mle.memory_max`. The session's
   next call gets a new worker if it needs one.
@@ -71,18 +75,24 @@ Peak memory is roughly:
 
 | Variable | Default | What |
 |---|---|---|
-| `mle.pool_size` | 2 | workers started in advance, ready for new sessions |
-| `mle.pool_prewarm` | `vectors` | what pool workers load while they wait: `none`, or a list of `python`, `numpy`, `vectors` |
-| `mle.worker_cache_size` | 4 | idle workers kept after a session ends, for the same account's next session |
+| `mle.pool_size`, `mle.cpython_pool_size`, `mle.v8_pool_size` | 2 each | JVM, CPython and V8 workers started in advance, ready for new sessions |
+| `mle.pool_prewarm` | `vectors` | what workers prepare before a session needs them: `none`, or a list of `js`, `python`, `numpy`, `vectors` |
+| `mle.worker_cache_size` | 4 | idle workers kept after a session ends, for the same account's next session: one total across accounts and kinds (when it is full, the oldest ends) |
 | `mle.worker_cache_timeout` | 60 | seconds a kept worker waits |
 
-- **The pool** hides the worker's start (2.5 s on the JVM build): a session's first call takes a waiting worker.
-- **`pool_prewarm`:** `python` starts Python in pool workers (a session's first Python call is then fast, at about
-  200 MB more per idle worker), `numpy` also imports numpy, `vectors` prepares the vector helper.
+- **The pool** hides the worker's start (for a JVM worker 0.6–0.7 s before its first Java or JavaScript call, about
+  2 s before its first Python call): a session's first call takes a waiting worker.
+- **`pool_prewarm`:** `js` sets JavaScript up (about 20 MB more per worker), `python` starts Python (a session's
+  first Python call is then fast, at about 355 MB more per idle JVM worker), `numpy` also imports numpy, `vectors`
+  prepares the vector helper. `numpy` applies only to a worker kind that can import numpy (a JVM worker with the
+  GraalPy venv or `<mle.package_dir>/python/site-packages`, a CPython worker with its own site-packages or
+  `<mle.package_dir>/cpython/site-packages`); a kind that cannot pre-warms Python without it, and the error log says
+  so. A CPython worker with `numpy` imports numpy before it is ready.
 - **The worker cache** keeps a worker for its account: the next session of the account gets code that is already
   compiled and fast. A worker is never given to another account.
 
-These variables restart MLE's engine when changed; that is refused while sessions hold workers (as root):
+The cache's size and timeout can be changed at any time. The pool sizes and `mle.pool_prewarm` restart MLE's engine
+when changed, which ends the workers in the worker cache; that is refused while a session holds a worker (as root):
 
 <!-- as: root -->
 ```sql
@@ -101,7 +111,7 @@ SET GLOBAL mle.pool_size = DEFAULT;
 
 ## Which worker runs a routine
 
-A routine's `LANGUAGE` picks its worker; a session holds one worker of each kind it uses:
+A routine's `LANGUAGE` picks its worker; a session holds one worker of each kind it uses, per account:
 
 - `JAVASCRIPT`, `PYTHON`, `JAVA`: the JVM worker (GraalVM): the three languages calling each other, the helper
   library ([statistics](statistics.md), [vectors](vectors.md)).
@@ -118,7 +128,8 @@ See [Install](../install/index.md) for the packages.
 | Variable | Default | What |
 |---|---|---|
 | `mle.console` | `OFF` | per session: `WARNINGS` adds what routines print to the statement's warnings (see [Debugging routines](../debugging/index.md)) |
-| `mle.vector_threads` | 4 | threads the vector helper may use in one call |
-| `mle.interrupt_grace_ms` | 1000 | how long a killed routine has to stop before its worker is killed |
+| `mle.vector_threads` | 4 | threads the vector helper may use in one call (restarts the engine) |
+| `mle.idle_trim_ms` | 5000 | milliseconds a JVM worker with Python set up waits idle in its session before it gives memory back (60–80 MB); 0: never (restarts the engine) |
+| `mle.interrupt_grace_ms` | 1000 | how long a killed routine has to stop before its worker is killed; at least 100 (a smaller value becomes 100, with a warning) |
 | `mle.sql_result_max`, `mle.sql_statements_max` | 64 MB, 1024 | SQL from routines (see [SQL from routines](sql.md#limits)) |
 | `mle.package_dir` | `<mle.dir>/packages` | where `mle_package` installs third-party packages (read-only) |

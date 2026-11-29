@@ -7,8 +7,10 @@ directly, inside one process. This page explains how MLE is built on that, and w
 ## One worker, three languages
 
 Routines don't run inside mysqld. Each runs in a **worker**: a separate process with its own sandbox
-(Landlock, cgroup memory and process limits). Workers are reused by later sessions of the same account. A worker is
-a single JVM:
+(Landlock, seccomp, cgroup memory and process limits). Workers are reused by later sessions of the same account. MLE
+has three kinds of worker: the JVM worker, which runs `LANGUAGE JAVASCRIPT`, `PYTHON` and `JAVA` together, and the
+CPython and V8 workers, which run one language each (`LANGUAGE CPYTHON`, `LANGUAGE JS`). This page is about the JVM
+worker. It is a single JVM:
 
 ```text
  mysqld + component_mle                         worker process (one JVM, sandboxed)
@@ -124,5 +126,6 @@ boundary.
 - **New workers start cold.** Code is compiled while it runs, so the first calls in a new worker are slower.
   Workers are therefore prepared while they wait in the pool (the vector helper by default, Python on request:
   `mle.pool_prewarm`), and kept and reused by the same account's later sessions.
-- **The Python-only native build** is a Native Image: it starts faster and uses less memory, but it has no Java
-  routines, no JavaScript, no Java libraries and no vector helper.
+- **The CPython and V8 workers** start faster and use less memory than the JVM worker, but each runs one language:
+  no calls to other languages, no Java libraries and no vector helper. A session that uses several kinds holds a
+  worker of each.

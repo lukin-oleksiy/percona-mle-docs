@@ -157,7 +157,7 @@ The best rows for one query (`Vectors`, `VectorSet`), best first: the rows' posi
 | Method | |
 |---|---|
 | `distance()` | Whether the scores are distances (lower is better), not similarities |
-| `Matches.of(ids, scores[, distance])` | A ranked list, best first, from ids and their scores (similarities: higher is better); index(i) is i |
+| `Matches.of(ids, scores[, distance])` | A ranked list from ids and their scores (similarities: higher is better), given in rank order, best first (not sorted here); index(i) is i |
 | `Matches.fuse(lists)` | Reciprocal rank fusion with k = 60 |
 | `Matches.fuse(k, lists[, weights])` | Reciprocal rank fusion (Cormack et al. 2009) |
 | `Matches.blend(lists, weights[, normalizer])` | Weighted sum of normalized scores, by id |
@@ -241,7 +241,7 @@ Statistics MySQL has no SQL for: percentiles, median, mode, median absolute devi
 | `Stats.quantile(x, q)` | Quantile q (0 to 1) by linear interpolation (numpy's and pandas' default); NaN for no values |
 | `Stats.quantiles(x, qs)` | Several quantiles with one sort |
 | `Stats.median(x)` | The median (quantile 0.5); NaN for no values |
-| `Stats.mode(x)` | The most frequent value; a tie goes to the smallest (scipy.stats.mode) |
+| `Stats.mode(x)` | The most frequent value; a tie goes to the smallest (scipy.stats.mode); NaN for no values |
 | `Stats.iqr(x)` | The interquartile range q3 - q1 |
 | `Stats.histogram(x, bins)` | Equal-width bins between the smallest and the largest value |
 | `Stats.histogramEdges(x, edges)` | Bins between the given edges (increasing) |
@@ -271,7 +271,7 @@ Columns from SQL kept in Java (`Stats.load`), for statistics per column and per 
 | `columns()` | The column names |
 | `numeric(name)` | Whether the column holds numbers |
 | `column(name)` | A column of numbers (a copy; missing values NaN) |
-| `text(name)` | A column as text (numbers formatted; missing: null) |
+| `text(name)` | A column as text (missing: null) |
 | `with(name, values)` | This frame with a column of numbers added at the end, or replacing the column of that name |
 | `rolling(column, window, stat[, minPeriods])` | A rolling statistic of a column (`Stats.rolling`) |
 | `ols(y, x)` | Multiple linear regression of column y on the x columns, with a constant (`LinearModel`) |
@@ -347,14 +347,14 @@ A histogram (`Stats.histogram`): bins+1 edges and the count of each bin, as nump
 
 ### Regression
 
-A least-squares line y = intercept + slope x (`Stats.linregress`), as scipy.stats.linregress: r, r², the two-sided p-value of slope = 0 (Student's t, n - 2 degrees of freedom), the standard errors of the slope and the intercept; n: the pairs used (both values present). The sums SQL's REGR_* functions give (Oracle, PostgreSQL): `n` (REGR_COUNT), `meanX` and `meanY` (REGR_AVGX, REGR_AVGY), `sxx`, `syy` and `sxy` (REGR_SXX, REGR_SYY, REGR_SXY); `slope`, `intercept` and `r2` are REGR_SLOPE, REGR_INTERCEPT and REGR_R2. JSON with `String(r)` / `str(r)`.
+A least-squares line y = intercept + slope x (`Stats.linregress`), as scipy.stats.linregress: r, r², the two-sided p-value of slope = 0 (Student's t, n - 2 degrees of freedom), the standard errors of the slope and the intercept; n: the pairs used (both values present). The sums SQL's REGR_* functions give (Oracle, PostgreSQL): `n` (REGR_COUNT), `meanX` and `meanY` (REGR_AVGX, REGR_AVGY), `sxx`, `syy` and `sxy` (REGR_SXX, REGR_SYY, REGR_SXY); `slope`, `intercept` and `r2` are REGR_SLOPE, REGR_INTERCEPT and REGR_R2: when all y are equal, r is 0 (as scipy) and r2 is 1 (as REGR_R2: the line fits exactly). All x equal is an error (REGR_* give NULL), as are fewer than 2 pairs. JSON with `String(r)` / `str(r)`.
 
 | Method | |
 |---|---|
 | `slope()` | The slope (REGR_SLOPE) |
 | `intercept()` | The intercept (REGR_INTERCEPT) |
 | `r()` | Pearson's correlation of x and y |
-| `r2()` | The share of y's variance the line explains |
+| `r2()` | The share of y's variance the line explains (REGR_R2) |
 | `pValue()` | The two-sided p-value of "the slope is 0" |
 | `stderr()` | The slope's standard error |
 | `interceptStderr()` | The intercept's standard error |

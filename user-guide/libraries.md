@@ -1,8 +1,9 @@
 # Libraries
 
 A library is code that routines share: functions, classes, constants, a cached model. It is stored in the database
-with `CREATE LIBRARY`, in JavaScript, Python or Java, and routines name it in `USING`. Any routine can use a library
-of any language (see [Languages together](polyglot.md)).
+with `CREATE LIBRARY`, in JavaScript, Python or Java, and routines name it in `USING`. In the JVM worker any routine
+can use a library of any language (see [Languages together](polyglot.md)); the CPython worker (`LANGUAGE CPYTHON`)
+uses Python libraries only, the V8 worker (`LANGUAGE JS`) JavaScript libraries only.
 
 ```sql
 CREATE LIBRARY validate LANGUAGE JAVASCRIPT AS $$
