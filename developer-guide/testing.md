@@ -28,7 +28,7 @@ systemd-run --user --scope -q -p Delegate=yes BUILD-mle/runtime_output_directory
 `systemd-run ... Delegate=yes` gives the test a cgroup it may manage, as mysqld has in production; without it the
 cgroup tests skip. The benchmarks among the tests are disabled; `--gtest_also_run_disabled_tests` runs them.
 
-Thirteen binaries with all workers built:
+Fourteen binaries with all workers built:
 
 | Binary | Tests |
 |---|---|
@@ -43,6 +43,7 @@ Thirteen binaries with all workers built:
 | `mle_body_forms-t` | `CREATE ... AS $$ body $$` forms in each language |
 | `mle_accounts-t` | the component's rule for accounts that change (§1) |
 | `mle_time_zone-t` | the time zones of `TIMESTAMP` values (Appendix A) |
+| `mle_tzif-t` | the zone files' reader against glibc: every zone of the system, POSIX rules, local times in gaps and overlaps, zone names, damaged files |
 | `mle_cpython_codec-t` | the CPython worker's codec: values, rows, columns into numpy (built with the CPython worker) |
 | `mle_v8_values-t` | the V8 worker's values: MySQL values and JavaScript (built with the V8 worker) |
 
@@ -79,7 +80,8 @@ between the engines.
 | `sql_rpl` | replication of routines' statements |
 | `libraries`, `libraries_multi` | `CREATE LIBRARY` in three languages, `USING`, across languages, `Mle.importLibrary` |
 | `polyglot_reach`, `polyglot_numpy`, `true_mle` | languages calling each other: jars, numpy, npm, libraries |
-| `python_semantics`, `numpy_memory` | Python: fresh globals, no threads, numpy memory |
+| `python_semantics`, `numpy_memory` | Python: fresh globals, no threads, numpy memory; numpy's huge pages `OFF`, `ON` and `AUTO` |
+| `idle_trim` | `mle.idle_trim_ms`: an idle worker with Python gives memory back, counted in `mle_worker_idle_gcs` |
 | `cpython_python`, `cpython_*` | the CPython worker's own test; most others are JVM tests run on CPython |
 | `v8_js`, `v8_*` | the V8 worker's own test; most others are JVM tests run on V8 |
 | `test_worker_violations` | a scripted worker that breaks the protocol, against the component (debug builds: `mle.debug_test_worker`) |
@@ -99,6 +101,10 @@ between the engines.
   `--source include/wait_until_count_sessions.inc` before `UNINSTALL COMPONENT` (it is refused while sessions
   exist).
 - Results must not depend on timing: mask pids, durations and death reasons (`--replace_regex`).
+- Wait for background work with `--source ../include/wait_workers_quiet.inc` rather than `--sleep`: it waits until
+  the server's JVM workers use less than a tenth of a CPU for three half-second samples in a row (what they do
+  between requests, such as the vector warm-up and the JIT after it), and fails the test after 120 s.
+  `../include/wait_for_pool.inc` waits until the pools are full again.
 
 **Server tests** for the router live in the server branch: `main.sp*` and the `component_lang_router` suite.
 
@@ -155,3 +161,8 @@ case in `perf/setup.sql`. Its cases cover the JVM worker only: the CPython and V
 - `perf/bench.py` measures these for every runtime of one build (SQL stored functions, js_lang, the V8 worker,
   GraalJS, GraalPy, CPython, Java), and `perf/e2e/e2e.py` an application against the same logic in a stored
   procedure; `perf/README.md` describes their cases and `perf/results/` holds published runs.
+- Both take `--server-arg=--loose-mle.<name>=<value>` (repeatable, written with `=`) to start every server with a
+  setting, for comparing it; the JSON records it (`server_args`).
+- numpy timings depend on the host's THP defrag under the default `mle.numpy_huge_pages = AUTO` (it turns numpy's
+  huge pages off for `madvise`): set defrag to `defer` for numpy work, and compare only runs with the same
+  setting. The JSON records it (`thp`).

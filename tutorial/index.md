@@ -800,9 +800,10 @@ ERROR 6113 (HY000): JavaScript> Java heap space
 ```
 
 numpy arrays and other native Python objects are freed by the worker's garbage collector. When a call's memory
-grows, the worker makes it run a short collection of young objects (about a millisecond, never a long full one),
-so a loop of large temporary arrays stays within the limit, and freed arrays go back to the system at once
-(`mle.malloc_mmap_threshold`); the status variable `mle_worker_memory_young_gcs` counts these collections.
+grows, the worker makes it run a short collection of young objects (about a millisecond; a full one only as a last
+resort near the limit, counted by `mle_worker_memory_full_gcs`), so a loop of large temporary arrays stays within
+the limit, and freed arrays go back to the system at once (`mle.malloc_mmap_threshold`); the status variable
+`mle_worker_memory_young_gcs` counts the short collections.
 
 A routine's result (with its output) and each SQL statement it runs, with its parameters, can be at most 64 MiB;
 a larger one is an error the routine gets, and the session goes on.

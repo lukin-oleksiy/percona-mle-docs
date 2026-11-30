@@ -55,7 +55,7 @@ Peak memory is roughly:
 | `mle.cpython_memory_max` | 1 GB | each CPython worker's memory: a cgroup limit |
 | `mle.v8_memory_max`, `mle.v8_heap_max` | 1 GB, 512 MB | each V8 worker's memory (a cgroup limit) and its JavaScript heap |
 | `mle.malloc_mmap_threshold` | 4 MB | allocations of at least this size in a JVM or CPython worker (numpy arrays) are returned to the system as soon as they are freed; 0: glibc's adaptive default |
-| `mle.numpy_huge_pages` | `AUTO` | whether numpy asks for transparent huge pages for its large arrays, which makes numpy work about a third faster. `AUTO` turns them on when the host's THP defrag (`/sys/kernel/mm/transparent_hugepage/defrag`) is `defer` or `never`, and off for `madvise` (the usual default), `always` or `defer+madvise`: with those, a page fault may wait for the kernel to compact memory, and on a host with fragmented memory that stalled the workers, raised the memory pressure and multiplied the slowest calls' times. The error log says which `AUTO` chose. For numpy-heavy work, set the host's defrag to `defer` (`echo defer > /sys/kernel/mm/transparent_hugepage/defrag`); `ON` and `OFF` override |
+| `mle.numpy_huge_pages` | `AUTO` | whether numpy asks for transparent huge pages for its large arrays, which makes numpy work about a third faster. `AUTO` turns them on when the host's THP defrag (`/sys/kernel/mm/transparent_hugepage/defrag`) is `defer` or `never`, and off for `madvise` (the usual default), `always` or `defer+madvise`: with those, a page fault may wait for the kernel to compact memory, and on a host with fragmented memory that stalled the workers, raised the memory pressure and multiplied the slowest calls' times. When `AUTO` turns them off, the error log says so (a warning, with the reason); that it turned them on is an information message (`log_error_verbosity = 3`). For numpy-heavy work, set the host's defrag to `defer` (`echo defer > /sys/kernel/mm/transparent_hugepage/defrag`); `ON` and `OFF` override |
 | `mle.max_workers` | 64 | workers held by sessions at a time, of all kinds; beyond it calls fail (error 6112) |
 | `mle.languages` | `JAVASCRIPT,PYTHON,JAVA,JS,CPYTHON` | the languages routines may use; a list in `my.cnf` with a name MLE does not know enables none (the error log says so) |
 
@@ -119,7 +119,8 @@ A routine's `LANGUAGE` picks its worker; a session holds one worker of each kind
   library ([statistics](statistics.md), [vectors](vectors.md)).
 - `CPYTHON`: the CPython worker (the distribution's Python with numpy): about a tenth of the memory, a much faster
   start.
-- `JS`: the V8 worker, when `lang_router.language_map` sends `JS` to MLE.
+- `JS`: the V8 worker, when js_lang is not installed, or `lang_router.language_map` sends `JS` to MLE (with both
+  installed and no map entry, the router takes one of them and the error log warns of it).
 
 `mle.languages` lists the languages this server runs.
 

@@ -35,7 +35,7 @@ Packages are built from the [percona-mle](https://github.com/lukin-oleksiy/perco
 | `percona-mle-python` | GraalPy for the JVM worker | percona-mle, python-runtime |
 | `percona-mle-cpython` | the CPython worker, its Python code and numpy | common, the distribution's libpython3.x |
 | `percona-mle-v8` | the V8 worker | common, libnode (DEB: `libnode127`; RPM: `nodejs-libs` and `nodejs-full-i18n`) |
-| `percona-mle-tools` | `mle_package`, the DBA's tool for third-party packages (a Python 3 script) | common, python3 (recommends nodejs, npm, maven; DEB: python3.X-venv) |
+| `percona-mle-tools` | `mle_package`, the DBA's tool for third-party packages (a Python 3 script) | common, python3 (recommends nodejs, npm, maven: suggests in an RPM built with CMake 3.31, whose CPack cannot write Recommends; DEB: python3.X-venv) |
 | `percona-mle-apparmor` | the AppArmor profiles for MLE's processes (DEB only; recommended by `percona-mle-common`, so `apt` installs it with it) | common, apparmor |
 | `percona-mle-selinux` | the SELinux policy for MLE's processes (RPM only; installed with `percona-mle-common` where SELinux policy is installed) | selinux-policy-targeted |
 
@@ -136,10 +136,13 @@ systemctl restart mysql
 
 When they are enforced:
 
-- **Other directories.** The profiles know the packages' paths. A different `mle.dir`, `mle.java_home` or
-  `mle.package_dir` (other than `/var/lib/mysql-mle-packages`) goes into both `/etc/apparmor.d/local/percona-mle`
-  and `/etc/apparmor.d/local/percona-mle-worker` (a worker needs a rule in both profiles of its stack), and the
-  directories `mysqld` reads into `/etc/apparmor.d/local/usr.sbin.mysqld`:
+- **Other directories.** The profiles know the packages' paths: `mle.dir` (`/usr/lib/mysql/plugin/mle`, with the
+  default `mle.package_dir`, `<mle.dir>/packages`, below it) and `/var/lib/mysql-mle-packages` for packages (to use
+  it, set `loose-mle.package_dir = /var/lib/mysql-mle-packages` in `my.cnf` and give `mle_package` the same
+  directory with `--dir` or `MLE_PACKAGE_DIR`). A different `mle.dir`, `mle.java_home` or `mle.package_dir` goes
+  into both `/etc/apparmor.d/local/percona-mle` and `/etc/apparmor.d/local/percona-mle-worker` (a worker needs a
+  rule in both profiles of its stack), and the directories `mysqld` reads into
+  `/etc/apparmor.d/local/usr.sbin.mysqld`:
 
     ```text
     /srv/mle-packages/ r,
@@ -183,8 +186,10 @@ SELinux policy is installed) runs the MLE processes in SELinux domains of their 
 `mysqld` itself gets no new rights to run generated code or to change cgroups. The worker sandbox (Landlock and
 seccomp) applies inside `mle_worker_t` as everywhere else.
 
-Third-party packages: the policy labels `/var/lib/mysql-mle-packages` for `mle.package_dir`. For another
-directory, label it the same way:
+Third-party packages: the policy labels only `/var/lib/mysql-mle-packages` for packages, not the default
+`mle.package_dir` (`<mle.dir>/packages`). `percona-mle-selinux` makes that directory (owned by `mysql`); use it with
+`loose-mle.package_dir = /var/lib/mysql-mle-packages` in `my.cnf`, and give `mle_package` the same directory with
+`--dir` or `MLE_PACKAGE_DIR`. For another directory, label it the same way:
 
 ```sh
 semanage fcontext -a -t mle_packages_t "/srv/mle-packages(/.*)?"

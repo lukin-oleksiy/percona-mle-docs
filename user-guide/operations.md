@@ -100,7 +100,10 @@ sequenceDiagram
 
 MLE writes to the server's error log when a worker is lost (with the reason: signal, memory limit, exit), when the
 engine (re)starts, and when a setting can't take effect (no delegated cgroup, or `numpy` in `mle.pool_prewarm` for
-a worker kind that cannot import numpy, say). Routine errors that reach the client are not logged.
+a worker kind that cannot import numpy, say). The engine's starts are information messages: the log has them only
+with `log_error_verbosity = 3`. When `mle.numpy_huge_pages = AUTO` turns numpy's huge pages off, the error log says
+so (a warning, with the reason); that it turned them on is an information message (`log_error_verbosity = 3`).
+Routine errors that reach the client are not logged.
 
 ## Troubleshooting
 

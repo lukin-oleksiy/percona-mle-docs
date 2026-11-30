@@ -71,8 +71,8 @@ The repository's README has the full layout table; the main files:
 | Directory | What |
 |---|---|
 | `component/` | `component.cc` (registration, services), `session.cc` (per-session state, workers per principal and kind, prepare, call, report, KILL), `routine.cc` (a routine's description and arguments), `sql.cc` (SqlRunner: SQL from routines), `engine.cc` (launcher, worker kinds, per-account cache), `settings.cc`, `status.cc`, `udfs.cc`, `accounts.cc` (accounts that change), `time_zone.cc` |
-| `include/mle/` | `protocol.h` (the constants and layouts of the specification), `codec.h`, `worker.h`, `launcher.h`, `launcher_protocol.h`, `value.h`, `defaults.h` |
-| `host/` | `codec.cc`, `worker.cc` (the call loop, SQL serving, KILL, waiting), `launcher.cc`, `launcher_protocol.cc`, `defaults.cc` (the worker classes: executables, JVM options, sandbox paths) |
+| `include/mle/` | `protocol.h` (the constants and layouts of the specification), `codec.h`, `worker.h`, `launcher.h`, `launcher_protocol.h`, `value.h`, `defaults.h`, `tzif.hpp` (time zones from the compiled zone files) |
+| `host/` | `codec.cc`, `worker.cc` (the call loop, SQL serving, KILL, waiting), `launcher.cc`, `launcher_protocol.cc`, `defaults.cc` (the worker classes: executables, JVM options, sandbox paths), `tzif.cc` (a reader of the compiled zone files in `$TZDIR` or `/usr/share/zoneinfo`: the component converts `TIMESTAMP` values with it, the V8 worker JavaScript's local time; Appendix A) |
 | `launcher/` | `main.cc` (the poll loop, spawn, pools), `child.cc` (between clone and exec: descriptors, rlimits, Landlock), `cgroup.cc` |
 | `worker/bootstrap/` | `main.cc` (the JVM worker's JNI start), `seccomp.cc` (the filter every worker kind installs) |
 | `worker/src/main/java/com/percona/mle/worker` | the JVM worker: `Main`, `Dispatcher`, `Polyglot`, `JsOracle`, `JavaRoutines`, `GuestSql`, `JsSql`, `PySql`, `JavaSql`, `Values`, `LibraryFileSystem`, `Mailbox`, `Control`, watchers |

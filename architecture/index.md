@@ -28,8 +28,9 @@ worker. It is a single JVM:
 ```
 
 - **Java routines** are ordinary Java classes, compiled with `javac` inside the worker and run by the JVM.
-- **JavaScript and Python routines** run in one *polyglot context* per worker. The context is created at the first
-  JavaScript or Python call, and Java routines can use it too.
+- **JavaScript and Python routines** run in one *polyglot context* per worker. The context is made when the worker
+  starts, before it is ready; JavaScript and Python are set up in it at their first use, or in advance with
+  `mle.pool_prewarm`. Java routines can use it too.
 - **Machine code for every language:** JavaScript and Python routines are compiled by the Graal compiler (through
   Truffle) once they are warm, not only interpreted; Java code (routines, libraries, MLE's own worker code) by the
   JVM's C2 compiler. Under concurrent load Graal kept compiling the workers' Java code, using more CPU than the

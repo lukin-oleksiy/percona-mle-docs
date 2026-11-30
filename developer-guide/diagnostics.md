@@ -21,7 +21,7 @@ workers down.
   (`'jvm'`, `'cpython'`, `'v8'`), or without an argument the JVM worker's, else any; for `gdb -p`, `perf -p` or
   `/proc`.
 - **Status variables** (`mle_workers`, `mle_workers_spawned`, `mle_worker_reuses`, `mle_worker_failures`,
-  `mle_oom_errors`, `mle_worker_memory_young_gcs`, `mle_worker_memory_full_gcs`, `mle_pool_idle`) show reuse and failures over time; `mle_status` and
+  `mle_oom_errors`, `mle_worker_memory_young_gcs`, `mle_worker_memory_full_gcs`, `mle_worker_idle_gcs`, `mle_pool_idle`) show reuse and failures over time; `mle_status` and
   `mle_cgroup` whether the engine runs and has its cgroup.
 - **Inside a routine:** `mle_session_state('traceback')`, `'stdout'`, `'stderr'`, and `mle.console = WARNINGS` (the
   user guide's [Debugging routines](../debugging/index.md)).
@@ -68,7 +68,7 @@ For JVM workers, JFR is the better tool: perf sees JIT-compiled code without nam
 |---|---|
 | A call is slower than expected | JFR hot methods; `TraceCompilation` for guest code that never gets compiled; the per-call benchmark against an SQL function |
 | SQL from a routine is slower than expected | `MLE_SQL_TRACE=1`: which stage takes the time |
-| Memory grows | `mle_worker_memory_young_gcs` and `mle_worker_memory_full_gcs`, JFR's GC events, the worker's PSS (`/proc/<pid>/smaps_rollup`); in the JVM worker GraalPy's numpy memory is freed only by Java GCs (the CPython worker frees it at once) |
+| Memory grows | `mle_worker_memory_young_gcs`, `mle_worker_memory_full_gcs` and `mle_worker_idle_gcs`, JFR's GC events, the worker's PSS (`/proc/<pid>/smaps_rollup`); in the JVM worker GraalPy's numpy memory is freed only by Java GCs (the CPython worker frees it at once) |
 | A worker dies | the error log (signal, OOM kill); `MLE_WORKER_STDERR=1` for the JVM's own messages; its crash report needs `-XX:ErrorFile=<write dir>/hs_err_%p.log` |
 | Workers are not reused | `mle_workers_spawned` vs `mle_worker_reuses`; threads left by Java code (`ThreadWatch`); `mle.worker_cache_size`; a worker is kept only for the same principal and kind |
 | A protocol error (6111) | the error log has the host's reason ("broke the protocol"); reproduce with the unit tests (`mle_worker_protocol-t`, `mle_worker_conformance-t`) |

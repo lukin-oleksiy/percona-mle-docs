@@ -5,8 +5,9 @@ MySQL has no SQL for percentiles, the median, correlation or regression (`PERCEN
 three languages: `Java.type('com.percona.mle.api.Stats')` in JavaScript, `java.type(...)` in Python (after
 `import java`), `Stats` in Java. Its formulas follow numpy, pandas and scipy, and the tests compare with their
 results. What SQL does well (sums, averages, moving averages, ranks, top N per group) stays in SQL. The library is in
-the JVM worker (`LANGUAGE JAVA`, `JAVASCRIPT`, `PYTHON`); `LANGUAGE CPYTHON` routines use numpy and scipy instead,
-and `LANGUAGE JS` routines (the V8 worker) have neither.
+the JVM worker (`LANGUAGE JAVA`, `JAVASCRIPT`, `PYTHON`); `LANGUAGE CPYTHON` routines use numpy instead (and scipy
+once the DBA installs it: `mle_package install cpython scipy`), and `LANGUAGE JS` routines (the V8 worker) have
+neither.
 
 ## Columns
 

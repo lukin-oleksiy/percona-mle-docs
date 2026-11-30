@@ -61,8 +61,9 @@ What MLE doesn't do (yet), and the edges to know about. MLE is an MVP.
   (`mle.pool_size`) hides it for new sessions.
 - **Memory:** a JVM worker that uses Python and numpy needs about 0.5–0.7 GB; the CPython worker about 30 MB (see
   [Configuration and sizing](configuration.md)).
-- **numpy memory in GraalPy** is freed by Java's garbage collector, which the worker runs itself near
-  `mle.memory_max`; above 90 % of it the kernel slows the worker down until the collector catches up. On a host whose
+- **numpy memory in GraalPy** is freed by Java's garbage collector, which the worker runs itself as a call's memory
+  grows: a collection of young objects each time it has grown by a twentieth of `mle.memory_max`, and a full one only
+  as a last resort, above 85 % of it; above 90 % the kernel slows the worker down until the collector catches up. On a host whose
   CPUs are all busy, a loop that allocates large temporary arrays very fast runs several times slower there instead
   of being killed: leave headroom, or reuse arrays (`out=` arguments). The CPython worker frees numpy memory at once.
 - **Python is single-threaded in a worker** (GraalPy's lock): calls between Python and the other languages are cheap,

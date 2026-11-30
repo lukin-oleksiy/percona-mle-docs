@@ -22,8 +22,9 @@ guide page that describes the behaviour, and a run of `check_docs.py` when users
 
 ## A UDF
 
-1. `component/udfs.cc`: a class with a constructor (argument checks, result type, nullability) and `calculate`,
-   declared with `DECLARE_UDF_INFO_AUTO(name)` in `g_udfs` (the `mysqlpp` wrappers register and unregister them).
+1. `component/udfs.cc`: a class `<name>_impl` with a constructor (argument checks, result type, nullability) and
+   `calculate`, defined with `DECLARE_STRING_UDF_AUTO(name)` or `DECLARE_INT_UDF_AUTO(name)` and listed with
+   `DECLARE_UDF_INFO_AUTO(name)` in `g_udfs` (the `mysqlpp` wrappers register and unregister them).
 2. Throw `std::invalid_argument` for errors the caller should see (`ER_UDF_ERROR` with the message); privilege checks
    with `has_global_privilege`.
 3. Session state comes from `Session::current(create)`.

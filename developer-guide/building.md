@@ -87,7 +87,7 @@ One package per install component (`cmake --install BUILD-mle --component <c>`):
 | `percona-mle-python` | GraalPy for the JVM worker |
 | `percona-mle-cpython` | the CPython worker, its Python code and numpy |
 | `percona-mle-v8` | the V8 worker (needs the distribution's libnode) |
-| `percona-mle-tools` | `mle_package` |
+| `percona-mle-tools` | `mle_package` (requires python3; recommends nodejs, npm, maven, and on DEB python3.X-venv: suggests in an RPM built with CMake 3.31, whose CPack cannot write Recommends) |
 | `percona-mle-selinux` | the SELinux policy module (RPM) |
 
 Package scripts (`packaging/`) run `mle_aot_cache` when the JDK, jars or Python change (Debian triggers, RPM file
@@ -104,6 +104,9 @@ It installs the server and MLE components into an image (`percona-mle:dev`), wit
 (`mle.console = WARNINGS`, the package volume) and `mle-entrypoint.sh` (initialises the data directory, installs the
 components, creates the `app` account); `--tools` also builds `percona-mle-tools:dev` with `mle_package`.
 `docker/compose.yaml` runs both. The image includes the CPython and V8 workers when the build has them.
+
+For the demos, `docker/demo/demo.sh` builds the image, starts a container for them, checks that every demo works and
+shows one; `docker/demo/HOWTO.md` explains each step.
 
 ## API documentation
 

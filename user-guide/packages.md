@@ -9,7 +9,9 @@ then use them, in any language (see [Languages together](polyglot.md)).
 ## Installing
 
 `mle_package` runs on the database host (package `percona-mle-tools`, a Python 3 script; npm, Maven and pip do the
-installing) or in the tools Docker image, as an OS user who may write the package directory:
+installing) or in the tools Docker image, as an OS user who may write the package directory. It is not on `PATH`:
+the packages install it as `<plugin_dir>/mle/mle_package` (`/usr/lib/mysql/plugin/mle/mle_package` from the DEB,
+`/usr/lib64/mysql/plugin/mle/mle_package` from the RPM), and the tools image runs it as its entry point.
 
 ```sh
 mle_package install js     lodash@4.17.21 date-fns
@@ -65,8 +67,10 @@ library must follow in a worker).
 - **Code you install runs in every worker** of every account that uses it, inside the sandbox: it can't reach files
   or the network, but it can read whatever data the routines that call it pass to it.
 - **Native code:** Python packages with C extensions need a build for GraalPy: `mle_package` uses GraalPy's binary
-  wheels where they exist, else pip builds the package from source (which needs a compiler on the host). For the
-  CPython worker, pip takes the packages' ordinary wheels.
+  wheels where they exist. pip takes binary wheels only: a package without one is refused, unless `--allow-source`
+  lets pip build it from source (its setup code then runs as this OS user, and it needs a compiler on the host). For
+  the CPython worker, pip takes the packages' ordinary wheels, under the same rule. npm packages' install scripts
+  do not run unless `--allow-scripts` is given.
 - **Threads:** a Java library that keeps threads running after a call (thread pools, timers) makes MLE retire the
   worker after each session. See [Java libraries](../java-libraries/index.md#rules-for-libraries-in-mle-workers).
 - **The worker kind:** jars and `install python` packages need the JVM worker; npm packages serve the JVM and V8

@@ -16,8 +16,8 @@ Most of this page is the JVM worker: a JVM started by `mle_worker` after its loc
 ## Start
 
 `Main.run` (called through JNI by the bootstrap) maps the mailbox, starts the `Control` thread, prepares what the
-worker class asks for (`mle.prewarm`: `java` and `context`, the polyglot engine and context, always; from
-`mle.pool_prewarm` `js`, `python`, `numpy` before `READY`; `vectors` after `READY`, while the worker waits in the
+worker class asks for (the JVM property `-Dmle.prewarm`: `java` and `context`, the polyglot engine and context,
+always; from `mle.pool_prewarm` `js`, `python`, `numpy` before `READY`; `vectors` after `READY`, while the worker waits in the
 pool), sends `READY` (worker class `jvm`, the languages it can run), and enters the dispatcher's loop. JavaScript and
 GraalPy not prepared in advance are set up on their first use. JVM workers start from the JDK's AOT cache (classes
 and profiles recorded by `Train` at build time).
@@ -117,7 +117,9 @@ import a library depends on the routine (its schema and `USING`). A changed libr
   the worker is still above 85 % of the limit after a young GC and has grown by a twentieth of it since the last
   full GC, it forces one (old objects keep their native memory until a full GC; exp note 46). Counted in
   `mle_worker_memory_young_gcs` and `mle_worker_memory_full_gcs` (the `System.gc()` calls between requests: in
-  `mle_worker_idle_gcs`; protocol §3.1).
+  `mle_worker_idle_gcs`; protocol §3.1). JVM workers run with `-XX:MetaspaceSize=64m` (`host/defaults.cc`): the
+  class metadata a GraalPy worker loads would otherwise pass the JVM's first threshold for it, and the JVM would run
+  a full GC inside a call that frees nothing.
   Freed arrays reach the system at once because workers run with a fixed glibc mmap threshold
   (`mle.malloc_mmap_threshold`, `GLIBC_TUNABLES`): glibc's adaptive threshold rises to 32 MiB after frees, and then
   freed 16 MB arrays stayed in malloc's heap until the worker was killed. Since every large array then gets fresh
@@ -150,8 +152,8 @@ import a library depends on the routine (its schema and `USING`). A changed libr
 - **Start** (`main.cc`): not dumpable, the seccomp filter, the mailbox and the control thread, then CPython with an
   isolated configuration: the standard library it was built for, its own package (`--code`, `mle_cpython`) and the
   `--site` directories (numpy, the DBA's packages in `<mle.package_dir>/cpython/site-packages`); no `site` module,
-  no bytecode writing. `mle_cpython.worker.main()` posts `READY` (worker class `cpython`, language `python`); a
-  start that fails posts a failed `READY` with the reason.
+  no bytecode writing. `mle_cpython.worker.start()` returns the `Dispatcher`, whose `serve()` posts `READY` (worker
+  class `cpython`, language `python`); a start that fails posts a failed `READY` with the reason.
 - **Requests:** `worker.py`'s `Dispatcher.serve` calls `_mlewire.serve` (`module.cc`), the request loop in C++;
   top-level calls of simple routines (no `OUT` parameters, no `USING`) run there without Python's dispatcher, the
   others go to `Dispatcher.handle`. `codec.cc` converts values, rows and columns (into numpy arrays for
@@ -161,8 +163,9 @@ import a library depends on the routine (its schema and `USING`). A changed libr
 - **Interrupts** (`mailbox.cc`): waits release the GIL; an `INTERRUPT` raises `KeyboardInterrupt` in the serving
   thread at its next bytecode.
 - **Limits:** guest code can't start threads (`_ban_threads`); memory is the cgroup's (`mle.cpython_memory_max`), and
-  CPython frees numpy memory by reference counting at once (no `memory.high`). A host message larger than a quarter
-  of that memory is failed where it belongs instead of held (`--message-mb`, §5.3).
+  CPython frees numpy memory by reference counting at once (no `memory.high`). numpy's huge pages and malloc's mmap
+  threshold follow `mle.numpy_huge_pages` and `mle.malloc_mmap_threshold`, as in the JVM worker. A host message
+  larger than a quarter of that memory is failed where it belongs instead of held (`--message-mb`, §5.3).
 - **Not here:** Java and JavaScript routines, calls to other languages, the `com.percona.mle.api` helpers.
 
 ## The V8 worker
