@@ -93,3 +93,8 @@ What MLE doesn't do (yet), and the edges to know about. MLE is an MVP.
   last digits there, also as group keys. The vector helper computes distances in `float`.
 - **The system time zone** needs a name (`TZ=Europe/Kyiv`, or `/etc/localtime` as a link into the zone database)
   for daylight saving time; without one MLE uses the current offset. `default_time_zone` avoids the question.
+- **Zone data:** MLE converts `TIMESTAMP` values with the system's zone files (`/usr/share/zoneinfo`, from which
+  `mysql_tzinfo_to_sql` also loads the server's time zone tables): load the tables again after a `tzdata` update.
+  The languages' own clocks (`java.time` in Java routines, the local time of a JavaScript `Date`) use the zone data
+  their runtime carries, which may be older than the system's: for a zone whose rules changed recently, convert with
+  the values MLE passes rather than with the runtime's zone.
