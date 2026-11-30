@@ -55,11 +55,13 @@ Peak memory is roughly:
 | `mle.cpython_memory_max` | 1 GB | each CPython worker's memory: a cgroup limit |
 | `mle.v8_memory_max`, `mle.v8_heap_max` | 1 GB, 512 MB | each V8 worker's memory (a cgroup limit) and its JavaScript heap |
 | `mle.malloc_mmap_threshold` | 4 MB | allocations of at least this size in a JVM or CPython worker (numpy arrays) are returned to the system as soon as they are freed; 0: glibc's adaptive default |
+| `mle.numpy_huge_pages` | `OFF` | `ON`: numpy asks for transparent huge pages for large arrays, which makes numpy-heavy calls 20-40 % faster at low concurrency. Set it only on hosts whose THP defrag (`/sys/kernel/mm/transparent_hugepage/defrag`) is `defer` or `never`: with `madvise` (the usual default) or `always`, the kernel stalls workers to compact memory, and on a host with fragmented memory that raises the memory pressure and the slowest calls' times many times over |
 | `mle.max_workers` | 64 | workers held by sessions at a time, of all kinds; beyond it calls fail (error 6112) |
 | `mle.languages` | `JAVASCRIPT,PYTHON,JAVA,JS,CPYTHON` | the languages routines may use; a list in `my.cnf` with a name MLE does not know enables none (the error log says so) |
 
 - In the JVM worker (GraalPy), numpy's memory is freed by Java's garbage collector; when a call's memory grows, the
-  worker makes it run a short (young) collection (`mle_worker_memory_gcs`), and a full one only near the limit.
+  worker makes it run a short (young) collection (`mle_worker_memory_young_gcs`), and a full one only near the limit
+  (`mle_worker_memory_full_gcs`).
   Above 90 % of `mle.memory_max` the kernel slows a JVM worker's allocations down (cgroup `memory.high`) until the
   collector catches up, instead of killing the worker: on a host whose CPUs are all busy, a call that allocates
   large temporary arrays very fast can take several times longer, but it is not killed for it. Leave headroom, or

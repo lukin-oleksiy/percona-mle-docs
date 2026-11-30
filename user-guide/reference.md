@@ -15,6 +15,7 @@ cache end); that is refused while a session holds a worker. Read-only ones are s
 | `mle.v8_memory_max` | 1 GB | dynamic, restarts | each V8 worker's memory limit (cgroup `memory.max`) |
 | `mle.v8_heap_max` | 512 MB | dynamic, restarts | each V8 worker's JavaScript heap |
 | `mle.malloc_mmap_threshold` | 4 MB | dynamic, restarts | glibc's mmap threshold in JVM and CPython workers, fixed: freed blocks of this size or more (numpy arrays) go back to the system at once; 0: glibc's adaptive default; at most 32 MB |
+| `mle.numpy_huge_pages` | `OFF` | dynamic, restarts | numpy's transparent huge pages for large arrays in JVM and CPython workers (`NUMPY_MADVISE_HUGEPAGE`); `ON` only with THP defrag `defer` or `never` |
 | `mle.pool_size` | 2 | dynamic, restarts | JVM workers started in advance for new sessions (0–64) |
 | `mle.cpython_pool_size`, `mle.v8_pool_size` | 2 | dynamic, restarts | CPython and V8 workers started in advance (0–64) |
 | `mle.pool_prewarm` | `vectors` | dynamic, restarts | what workers prepare before a session needs them: `none`, or a list of `js`, `python`, `numpy`, `vectors`; `numpy` only in a worker kind that can import numpy (else Python without it, with a note in the error log) |
@@ -51,7 +52,9 @@ cache end); that is refused while a session holds a worker. Read-only ones are s
 | `mle_workers_spawned` | workers started |
 | `mle_worker_failures` | workers lost (crash, memory limit, killed after `KILL`, protocol errors) |
 | `mle_oom_errors` | calls that ran out of memory |
-| `mle_worker_memory_gcs` | collections JVM workers started to stay within `mle.memory_max`, and idle trims |
+| `mle_worker_memory_young_gcs` | young collections JVM workers made during calls to stay within `mle.memory_max` |
+| `mle_worker_memory_full_gcs` | full collections JVM workers forced during calls, near `mle.memory_max` |
+| `mle_worker_idle_gcs` | full collections workers forced between calls: after starting, after a session, idle trims |
 | `mle_memory_used` | heap in use by session workers (Java's, V8's), % of their limits; CPython workers report none |
 | `mle_heap_status` | `Allocated` while workers exist, else `Not Allocated` |
 | `mle_sessions`, `mle_sessions_max` | sessions with MLE state now, and at most |

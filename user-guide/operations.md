@@ -37,7 +37,9 @@ SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_status
 | `mle_workers_spawned` growing fast | workers are not reused: short sessions with the cache full or off, or workers retired (threads left, failures) |
 | `mle_worker_failures` | workers lost: crashes in native code, memory limit, killed after `KILL`; the error log says why |
 | `mle_oom_errors` | calls that ran out of memory (Java heap or the cgroup limit) |
-| `mle_worker_memory_gcs` | collections JVM workers started themselves: to stay within `mle.memory_max` (numpy-heavy loops), and idle trims (`mle.idle_trim_ms`) |
+| `mle_worker_memory_young_gcs` | short (young) collections JVM workers made during calls to stay within `mle.memory_max` (numpy-heavy loops in GraalPy); about a millisecond each |
+| `mle_worker_memory_full_gcs` | full collections JVM workers forced during calls, only near `mle.memory_max`: each pauses its call for 0.1-0.3 s, so a growing count means routines that need a higher limit |
+| `mle_worker_idle_gcs` | full collections workers forced between calls (after starting, after a session, idle trims of `mle.idle_trim_ms`): they delay no call |
 | `mle_cgroup` | `ON` when workers have their own memory limit (`mle.memory_max`) |
 
 The workers are processes of their own (`mle_worker`, `mle_cpython_worker`, `mle_v8_worker`, children of

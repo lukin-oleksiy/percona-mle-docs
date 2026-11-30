@@ -116,10 +116,18 @@ import a library depends on the routine (its schema and `USING`). A changed libr
   and made every ~25th call of a 16 MB `fetch_columns` stream that slow (exp note 45). Only as a last resort, when
   the worker is still above 85 % of the limit after a young GC and has grown by a twentieth of it since the last
   full GC, it forces one (old objects keep their native memory until a full GC; exp note 46). Counted in
-  `mle_worker_memory_gcs`.
+  `mle_worker_memory_young_gcs` and `mle_worker_memory_full_gcs` (the `System.gc()` calls between requests: in
+  `mle_worker_idle_gcs`; protocol §3.1).
   Freed arrays reach the system at once because workers run with a fixed glibc mmap threshold
   (`mle.malloc_mmap_threshold`, `GLIBC_TUNABLES`): glibc's adaptive threshold rises to 32 MiB after frees, and then
-  freed 16 MB arrays stayed in malloc's heap until the worker was killed.
+  freed 16 MB arrays stayed in malloc's heap until the worker was killed. Since every large array then gets fresh
+  pages, workers run with `NUMPY_MADVISE_HUGEPAGE=0` unless `mle.numpy_huge_pages` is `ON`: numpy's request for
+  transparent huge pages made each page fault wait for the kernel to compact memory (THP defrag `madvise`), which on
+  a host with fragmented memory stalled the workers on every array, raised memory pressure to 30-70 % with RAM free
+  (systemd-oomd then kills), and doubled to quadrupled P4's p99 at 8 clients. Huge pages are worth having where
+  the kernel does not stall for them (defrag `defer` or `never`): a fault per 2 MB instead of per 4 KB made numpy
+  work per call 20-40 % faster at low concurrency (exp note 77). The JVM worker passes the variable on to GraalPy's
+  context, which sees no process environment.
 - **`ThreadWatch`:** a routine must not leave threads behind (they would outlive the call, escape `KILL` and serve
   the account's next session). At `RESET`, and at most every 5 seconds after a request, the worker looks for threads
   that aren't the runtime's (by name and by stack: code of a routine, a library or a DBA jar; any live virtual thread;

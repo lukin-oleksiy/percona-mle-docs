@@ -12,7 +12,7 @@
   prewarm list, limits, the paths the sandbox opens) and starts the launcher. If the engine can't start, `INSTALL`
   fails.
 - **Restart:** variables that shape workers restart the engine: the JVM worker's `mle.memory_max`, `heap_max`,
-  `pool_size`, `pool_prewarm`, `vector_threads`, `idle_trim_ms`, `malloc_mmap_threshold`, and the native workers'
+  `pool_size`, `pool_prewarm`, `vector_threads`, `idle_trim_ms`, `malloc_mmap_threshold`, `numpy_huge_pages`, and the native workers'
   `mle.cpython_memory_max`, `cpython_pool_size`, `v8_memory_max`, `v8_heap_max`, `v8_pool_size`. That is refused
   while sessions hold workers. A new launcher replaces the old one: workers of the old engine are not kept for reuse.
 - **A dead launcher** is restarted on the next request, at most once a second.
