@@ -121,12 +121,13 @@ import a library depends on the routine (its schema and `USING`). A changed libr
   Freed arrays reach the system at once because workers run with a fixed glibc mmap threshold
   (`mle.malloc_mmap_threshold`, `GLIBC_TUNABLES`): glibc's adaptive threshold rises to 32 MiB after frees, and then
   freed 16 MB arrays stayed in malloc's heap until the worker was killed. Since every large array then gets fresh
-  pages, workers run with `NUMPY_MADVISE_HUGEPAGE=0` unless `mle.numpy_huge_pages` is `ON`: numpy's request for
-  transparent huge pages made each page fault wait for the kernel to compact memory (THP defrag `madvise`), which on
-  a host with fragmented memory stalled the workers on every array, raised memory pressure to 30-70 % with RAM free
-  (systemd-oomd then kills), and doubled to quadrupled P4's p99 at 8 clients. Huge pages are worth having where
-  the kernel does not stall for them (defrag `defer` or `never`): a fault per 2 MB instead of per 4 KB made numpy
-  work per call 20-40 % faster at low concurrency (exp note 77). The JVM worker passes the variable on to GraalPy's
+  pages, numpy's transparent huge pages (`NUMPY_MADVISE_HUGEPAGE`) depend on the host: with THP defrag `madvise`
+  each page fault in a huge-page region may wait for the kernel to compact memory, which on a host with fragmented
+  memory stalled the workers on every array, raised memory pressure to 30-70 % with RAM free (systemd-oomd then
+  kills), and doubled to quadrupled P4's p99 at 8 clients. Where the kernel does not stall for them (defrag `defer`
+  or `never`) they are worth having: a fault per 2 MB instead of per 4 KB made numpy work about a third faster
+  (e2e bulk Python p50 21 instead of 31-34 ms). `mle.numpy_huge_pages = AUTO` (the default) decides by the host's
+  settings when the engine starts (`numpy_huge_pages_safe()`, host/defaults.cc; exp note 77). The JVM worker passes the variable on to GraalPy's
   context, which sees no process environment.
 - **`ThreadWatch`:** a routine must not leave threads behind (they would outlive the call, escape `KILL` and serve
   the account's next session). At `RESET`, and at most every 5 seconds after a request, the worker looks for threads

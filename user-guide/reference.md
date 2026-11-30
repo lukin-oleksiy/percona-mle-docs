@@ -15,7 +15,7 @@ cache end); that is refused while a session holds a worker. Read-only ones are s
 | `mle.v8_memory_max` | 1 GB | dynamic, restarts | each V8 worker's memory limit (cgroup `memory.max`) |
 | `mle.v8_heap_max` | 512 MB | dynamic, restarts | each V8 worker's JavaScript heap |
 | `mle.malloc_mmap_threshold` | 4 MB | dynamic, restarts | glibc's mmap threshold in JVM and CPython workers, fixed: freed blocks of this size or more (numpy arrays) go back to the system at once; 0: glibc's adaptive default; at most 32 MB |
-| `mle.numpy_huge_pages` | `OFF` | dynamic, restarts | numpy's transparent huge pages for large arrays in JVM and CPython workers (`NUMPY_MADVISE_HUGEPAGE`); `ON` only with THP defrag `defer` or `never` |
+| `mle.numpy_huge_pages` | `AUTO` | dynamic, restarts | numpy's transparent huge pages for large arrays in JVM and CPython workers (`NUMPY_MADVISE_HUGEPAGE`): `OFF`, `ON`, or `AUTO`, on when the host's THP defrag is `defer` or `never` |
 | `mle.pool_size` | 2 | dynamic, restarts | JVM workers started in advance for new sessions (0–64) |
 | `mle.cpython_pool_size`, `mle.v8_pool_size` | 2 | dynamic, restarts | CPython and V8 workers started in advance (0–64) |
 | `mle.pool_prewarm` | `vectors` | dynamic, restarts | what workers prepare before a session needs them: `none`, or a list of `js`, `python`, `numpy`, `vectors`; `numpy` only in a worker kind that can import numpy (else Python without it, with a note in the error log) |
