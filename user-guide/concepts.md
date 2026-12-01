@@ -27,6 +27,8 @@ SELECT add_vat(100, 20) AS gross;
   `SQL SECURITY`, `COMMENT`, ...), `LANGUAGE JAVASCRIPT`, `PYTHON` or `JAVA` (or `CPYTHON` and `JS`, which run
   Python and JavaScript in workers of their own: see [Three kinds of worker](#three-kinds-of-worker)), optionally
   `USING` libraries, and the body between `$$` and `$$`.
+- **Clients:** the `mysql` client of MySQL 8.4 or later, or of Percona Server 8.4 or later; the 8.0 client is not
+  supported (it does not know `$$` and splits the body at its first `;`). Drivers send the statement whole.
 - **Parameters** are variables of the body, of the language's types (each language page has the table: a
   `DECIMAL` is a `Decimal` in Python, a string in JavaScript, a `BigDecimal` in Java). The result is converted back
   to the declared SQL type.

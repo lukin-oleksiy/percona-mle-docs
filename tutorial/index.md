@@ -79,7 +79,8 @@ Each session gets its own workers; they are separate processes, locked down, nev
 ## 2. A first function in JavaScript
 
 A routine in another language is an ordinary `CREATE FUNCTION` or `CREATE PROCEDURE` with `LANGUAGE` and a body
-between `$$` quotes. Arguments arrive as variables of the same names; `return` gives the result:
+between `$$` quotes (use a `mysql` client of 8.4 or later; 8.0 is not supported). Arguments arrive as variables of
+the same names; `return` gives the result:
 
 ```sql
 CREATE FUNCTION greet(name VARCHAR(40)) RETURNS VARCHAR(80) DETERMINISTIC
