@@ -93,7 +93,7 @@ Workers wait in a pool for new sessions. `mle.pool_prewarm` says what workers pr
   `<mle.package_dir>/cpython/site-packages` for CPython workers): a kind that cannot pre-warms Python without numpy,
   and the error log says so. A CPython worker with `numpy` imports numpy before it is ready (its first
   `import numpy` otherwise adds about 190 ms).
-- `vectors` (the default): compile the vector helper's kernels (`com.percona.mle.api.Vectors`), so a session's first
+- `vectors` (the default): compile the vector helper's kernels (`com.percona.mle.vectors.Vectors`), so a session's first
   vector call runs at full speed (otherwise up to about half a second slower). It costs about 2 CPU-seconds per new
   pool worker, spent while the worker waits, and no memory to speak of. The CPython and V8 workers have no vector
   helper and ignore it.

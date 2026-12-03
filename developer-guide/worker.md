@@ -5,12 +5,13 @@ Three kinds of worker implement the same protocol (`docs/protocol.md`) and give 
 
 | Worker | Executable | `worker_class` | Languages | Code |
 |---|---|---|---|---|
-| JVM worker | `mle_worker` | `jvm` | `js`, `python`, `java` (`LANGUAGE JAVASCRIPT`, `PYTHON`, `JAVA`) | `worker/bootstrap/`, `worker/src/main/java/com/percona/mle/` |
+| JVM worker | `mle_worker` | `jvm` | `js`, `python`, `java` (`LANGUAGE JAVASCRIPT`, `PYTHON`, `JAVA`) | `worker/graalvm/` |
 | CPython worker | `mle_cpython_worker` | `cpython` | `python` (`LANGUAGE CPYTHON`) | `worker/cpython/` |
 | V8 worker | `mle_v8_worker` | `v8` | `js` (`LANGUAGE JS`) | `worker/v8/` |
 
 Most of this page is the JVM worker: a JVM started by `mle_worker` after its lockdown. Its Java code is in
-`worker/src/main/java/com/percona/mle/`: `worker` (the implementation), `api` and `sql` (what routines see). The
+`worker/graalvm/src/main/java/com/percona/mle/`: `worker` (the implementation); `api`, `sql`, `vectors` and `stats` (what
+routines see); `internal` (the engine behind `vectors` and `stats`, which guests cannot look up). The
 [CPython](#the-cpython-worker) and [V8](#the-v8-worker) workers follow.
 
 ## Start
@@ -139,11 +140,21 @@ import a library depends on the routine (its schema and `USING`). A changed libr
   kill it at 100 %, so that its garbage collections, which free GraalPy's numpy memory, catch up.
 - **`VectorWarmup`** compiles the vector helper's kernels while a pool worker waits.
 
-## What routines see (`com.percona.mle.api`)
+## What routines see (`com.percona.mle.api`, `.vectors`, `.stats`)
 
-`Mle` (`session()`, `importPython`, `importJs`, `importLibrary`, `context()`), `Vectors`, `VectorSet`, `Matches`
-(the vector helper; `VectorEngine` holds its kernels and threads), `Stats` and the statistics classes, `Frame`,
-`MleSqlException`, `MleJson`, `MleSql` (a low-level SQL client). These are the JVM worker's only.
+- `com.percona.mle.api`: `Mle` (`session()`, `importPython`, `importJs`, `importLibrary`, `context()`),
+  `MleSqlException`, `MleJson`, `MleSql` (a low-level SQL client).
+- `com.percona.mle.vectors`: `Vectors`, `VectorSet`, `QuantizedSet`, `Matches` and the other results (the vector
+  helper).
+- `com.percona.mle.stats`: `Stats` and the statistics classes, `Frame`.
+- `com.percona.mle.internal` (not for routines): `VectorEngine` (the kernels and their threads), `GuestVectors`
+  (guest arrays to Java) and `LibraryAccess`, through which one library package reaches another's package-private
+  members (the engine builds `Matches` with their constructor; `Vectors.pca` calls `Pca.ofRows`), so these stay out of
+  the guests' API. `Polyglot.lookupAllowed` refuses the package to JavaScript and Python. Java routines cannot compile
+  against it (`JavaRoutines` hides it, and `com.percona.mle.worker`, from javac: an error at `CREATE`) nor load it
+  (`ApiLoader`).
+
+These are the JVM worker's only.
 
 ## The CPython worker
 
@@ -166,7 +177,7 @@ import a library depends on the routine (its schema and `USING`). A changed libr
   CPython frees numpy memory by reference counting at once (no `memory.high`). numpy's huge pages and malloc's mmap
   threshold follow `mle.numpy_huge_pages` and `mle.malloc_mmap_threshold`, as in the JVM worker. A host message
   larger than a quarter of that memory is failed where it belongs instead of held (`--message-mb`, §5.3).
-- **Not here:** Java and JavaScript routines, calls to other languages, the `com.percona.mle.api` helpers.
+- **Not here:** Java and JavaScript routines, calls to other languages, the `com.percona.mle.vectors` and `.stats` helpers.
 
 ## The V8 worker
 

@@ -4,7 +4,7 @@
     helper_reference.py [PERCONA_MLE_DIR]
 
 The page's text outside the generated part (between <!-- reference: begin --> and
-<!-- reference: end -->) is kept. Each public class of com.percona.mle.api becomes a table: one row
+<!-- reference: end -->) is kept. Each public class of com.percona.mle.vectors and .stats becomes a table: one row
 per method name and arity, overloads for JavaScript and Python (Object parameters) folded into the
 row of the Java signature; the description is the method's first Javadoc sentence.
 """
@@ -14,8 +14,18 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '../percona-mle'),
-                   'worker/src/main/java/com/percona/mle/api')
+ROOT = os.path.join(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '../percona-mle'),
+                    'worker/graalvm/src/main/java/com/percona/mle')
+SRCS = [os.path.join(ROOT, 'vectors'), os.path.join(ROOT, 'stats')]
+
+
+def source(cls):
+    """The class's source file, in com.percona.mle.vectors or .stats."""
+    for d in SRCS:
+        p = os.path.join(d, cls + '.java')
+        if os.path.exists(p):
+            return p
+    raise SystemExit('helper_reference.py: no %s.java in %s' % (cls, ' or '.join(SRCS)))
 PAGE = os.path.join(HERE, 'user-guide/helper-library.md')
 CLASSES = ['Vectors', 'VectorSet', 'QuantizedSet', 'Matches', 'Pairs', 'Groups', 'Clusters', 'Pca',
            'Stats', 'Frame', 'Grouped', 'Summary', 'Histogram', 'Regression', 'LinearModel', 'TTest']
@@ -44,7 +54,7 @@ def clean(doc, whole=False):
 
 
 def methods(cls):
-    lines = open(os.path.join(SRC, cls + '.java')).read().split('\n')
+    lines = open(source(cls)).read().split('\n')
     out, doc = [], ''
     i = 0
     while i < len(lines):
@@ -119,7 +129,7 @@ def table(cls):
 
 
 def class_doc(cls):
-    s = open(os.path.join(SRC, cls + '.java')).read()
+    s = open(source(cls)).read()
     m = re.search(r'/\*\*(.*?)\*/\s*public final class', s, re.S)
     if not m:
         return ''

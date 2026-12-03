@@ -98,8 +98,8 @@ numpy is also available from JavaScript and Java routines (see [Languages togeth
 
 ## The vector helper
 
-`com.percona.mle.api.Vectors` computes similarities and nearest neighbours in Java, with SIMD instructions and, for
-large work, several threads. It is the same in the three languages: `Java.type('com.percona.mle.api.Vectors')` in
+`com.percona.mle.vectors.Vectors` computes similarities and nearest neighbours in Java, with SIMD instructions and, for
+large work, several threads. It is the same in the three languages: `Java.type('com.percona.mle.vectors.Vectors')` in
 JavaScript, `java.type(...)` in Python (after `import java`), `Vectors` in Java. It is part of the JVM worker:
 `LANGUAGE CPYTHON` and `LANGUAGE JS` routines do not have it.
 
@@ -120,7 +120,7 @@ Euclidean distances are summed in `float`, as numpy does on `float32` arrays (`m
 
 ```sql
 CREATE PROCEDURE nearest_titles(IN q VECTOR(3), IN k INT, OUT r TEXT) READS SQL DATA LANGUAGE JAVASCRIPT AS $$
-  const Vectors = Java.type('com.percona.mle.api.Vectors')
+  const Vectors = Java.type('com.percona.mle.vectors.Vectors')
   const m = Vectors.load('SELECT id, emb FROM docs').nearest(q, k, 'cosine')
   const ids = []
   for (let i = 0; i < m.size(); i++) ids.push(`${m.id(i)} (${m.score(i).toFixed(3)})`)
@@ -161,8 +161,8 @@ What people most often do with numpy on embeddings, in Java (SIMD, threads) and 
 
 ```sql
 CREATE PROCEDURE hybrid(IN words TEXT, IN q VECTOR(384), OUT r TEXT) READS SQL DATA LANGUAGE JAVASCRIPT AS $$
-  const V = Java.type('com.percona.mle.api.Vectors')
-  const M = Java.type('com.percona.mle.api.Matches')
+  const V = Java.type('com.percona.mle.vectors.Vectors')
+  const M = Java.type('com.percona.mle.vectors.Matches')
   const text = session.runSql('SELECT id, MATCH(body) AGAINST (?) AS s FROM docs WHERE MATCH(body) AGAINST (?) ' +
                               'ORDER BY s DESC LIMIT 20', [words, words]).fetchAll()
   const byText = M.of(text.map(x => x.id), text.map(x => x.s))
@@ -188,7 +188,7 @@ On a set loaded once, a routine can search several ways without loading it again
 
 ```sql
 CREATE PROCEDURE nearest_but(IN q VECTOR(3), OUT r TEXT) READS SQL DATA LANGUAGE JAVASCRIPT AS $$
-  const Vectors = Java.type('com.percona.mle.api.Vectors')
+  const Vectors = Java.type('com.percona.mle.vectors.Vectors')
   const m = Vectors.load('SELECT id, emb FROM docs').exclude([2]).nearest(q, 2, 'cosine')
   const ids = []
   for (let i = 0; i < m.size(); i++) ids.push(`${m.id(i)} (${m.score(i).toFixed(3)})`)

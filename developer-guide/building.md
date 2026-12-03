@@ -9,7 +9,7 @@ language router (`component_lang_router`).
 - **A Percona Server tree, configured and built,** with the language router (`-DWITH_LANG_ROUTER=ON`, or `js_lang`
   enabled) and its unit-test libraries (GoogleTest).
 - **GraalVM Community JDK 25** (`MLE_JAVA_HOME`, default `$JAVA_HOME`): it compiles the JVM worker and runs it. The
-  GraalVM version is `graalvm.version` in `worker/pom.xml` and `worker/python/pom.xml`; the README names the
+  GraalVM version is `graalvm.version` in `worker/graalvm/pom.xml` and `worker/graalvm/python/pom.xml`; the README names the
   matching JDK.
 - **Maven**, and network access to Maven Central and GraalPy's wheel index (the JVM worker's dependencies, numpy).
 - **For the CPython worker:** Python 3.12 or later with its development files (`python3-dev`, `python3-devel`), and
@@ -52,9 +52,9 @@ ninja -C BUILD-mle
 1. **C++:** `component_mle.so`, `libmle_host` (static), `mle_launcher`, `mle_worker` (the JVM worker's bootstrap),
    `mle_cpython_worker` and `mle_v8_worker` (when enabled), the unit tests, `mle_harness`.
 2. **The JVM worker's jar:** Maven builds `mle-worker.jar` with its dependencies (GraalJS, GraalPy, the Truffle runtime;
-   the GraalVM version is in `worker/pom.xml`).
+   the GraalVM version is in `worker/graalvm/pom.xml`).
 3. **Language resources:** `Setup` extracts GraalPy's and GraalJS's resources into the build tree.
-4. **The numpy venv:** the GraalPy Maven plugin builds a virtual environment with numpy (`worker/python/pom.xml`).
+4. **The numpy venv:** the GraalPy Maven plugin builds a virtual environment with numpy (`worker/graalvm/python/pom.xml`).
 5. **The AOT cache:** a training run (`Train`) records the classes and profiles workers use at start, and the JDK
    builds an AOT cache from it: workers load the JDK's and their own classes from it instead of from the jars, and a new worker starts 20–45 % sooner (Java 0.48 → 0.38 s; with JavaScript 1.4 → 0.8 s; with Python 4.0 → 2.7 s; `mle_harness startup` with and without `--no-aot`, 29 Nov 2026). The cache works only with the JDK that made it: give the harness `--java-home <mle dir>/jdk`, not another JDK, or it runs without the cache. It belongs to one JDK and one set of
    jars and JVM options, so it is not installed: `mle_aot_cache` rebuilds it on the target (the packages run it).

@@ -72,7 +72,7 @@ flowchart TB
 | Layer | Where | What |
 |---|---|---|
 | Landlock (ABI 6+) | `launcher/child.cc` | read and execute: system libraries and the class's files; read: a short list; nothing writable; mysqld's plugin and data directories hidden; TCP bind/connect handled (none allowed); abstract Unix sockets and signals scoped to the worker |
-| seccomp | `worker/bootstrap/seccomp.cc` | the same filter in every worker kind, installed before any guest code. A deny list: other architectures; new processes (`fork`, `vfork`, `exec`; `clone` only for threads, `clone3` refused); sockets except `AF_UNIX` socket pairs; `ptrace` and other processes' memory; signals to other processes; namespaces, mounts, keys, BPF, io_uring, userfaultfd, perf events, modules; `prctl` can't undo the dumpable and parent-death settings |
+| seccomp | `worker/common/seccomp.cc` | the same filter in every worker kind, installed before any guest code. A deny list: other architectures; new processes (`fork`, `vfork`, `exec`; `clone` only for threads, `clone3` refused); sockets except `AF_UNIX` socket pairs; `ptrace` and other processes' memory; signals to other processes; namespaces, mounts, keys, BPF, io_uring, userfaultfd, perf events, modules; `prctl` can't undo the dumpable and parent-death settings |
 | cgroup | `launcher/cgroup.cc` | memory (no swap; the whole worker is killed on OOM; JVM workers throttled at 90 %), number of tasks |
 | `PR_SET_DUMPABLE 0` | each worker's `main.cc` | no core dumps or `/proc` access to the worker's memory by others |
 | SELinux (RHEL) | `packaging/selinux/percona_mle.te` | `mysqld_t` → `mle_launcher_t` → `mle_worker_t` (`execmem` for the JIT compilers only there) |

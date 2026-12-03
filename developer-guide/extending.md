@@ -73,7 +73,7 @@ kind, as the CPython and V8 workers are.
    `language_bit` (`mle_component.h`), `mle.languages` (`settings.cc`), the capability query, a dynamic privilege
    `CREATE_<X>_ROUTINE` (`kPrivileges`, `session.cc`), the display name for errors (`display_language`). Its
    identifier in the protocol goes into the specification's Appendix B.1.
-2. **In the JVM worker:** the language's jars (`worker/pom.xml`), `Polyglot.prepare` (wrapping a body with the
+2. **In the JVM worker:** the language's jars (`worker/graalvm/pom.xml`), `Polyglot.prepare` (wrapping a body with the
    parameters, fresh globals per call), argument and result conversion (`hostForm`, `toJava`), the SQL API's
    globals for it (like `JsSql`/`PySql`), libraries in `LibraryFileSystem`, and `READY`'s language list.
 3. **A new worker kind:** an executable that implements `docs/protocol.md` (C++ can build on `worker/common/`) and

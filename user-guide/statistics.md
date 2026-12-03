@@ -1,8 +1,8 @@
 # Statistics
 
 MySQL has no SQL for percentiles, the median, correlation or regression (`PERCENTILE_CONT`, `MEDIAN`, `CORR` and
-`REGR_*` are missing). The statistics helper `com.percona.mle.api.Stats` computes them in Java, the same from the
-three languages: `Java.type('com.percona.mle.api.Stats')` in JavaScript, `java.type(...)` in Python (after
+`REGR_*` are missing). The statistics helper `com.percona.mle.stats.Stats` computes them in Java, the same from the
+three languages: `Java.type('com.percona.mle.stats.Stats')` in JavaScript, `java.type(...)` in Python (after
 `import java`), `Stats` in Java. Its formulas follow numpy, pandas and scipy, and the tests compare with their
 results. What SQL does well (sums, averages, moving averages, ranks, top N per group) stays in SQL. The library is in
 the JVM worker (`LANGUAGE JAVA`, `JAVASCRIPT`, `PYTHON`); `LANGUAGE CPYTHON` routines use numpy instead (and scipy
@@ -61,7 +61,7 @@ INSERT INTO sales VALUES (1, 'n', 10, 1), (2, 's', 12.5, 2), (3, 'n', 11, 3), (4
   (6, 'n', NULL, 6), (7, 'e', 31, 7), (8, 's', 14, 8), (9, 'n', 13.5, 9), (10, NULL, 7, 10);
 CREATE PROCEDURE price_medians(OUT r TEXT) READS SQL DATA LANGUAGE PYTHON AS $$
     import java
-    Stats = java.type('com.percona.mle.api.Stats')
+    Stats = java.type('com.percona.mle.stats.Stats')
     r = str(Stats.load('SELECT region, price FROM sales').groupBy('region').median('price'))
 $$;
 CALL price_medians(@r);
@@ -80,7 +80,7 @@ The same on columns passed in, here from JavaScript:
 
 ```sql
 CREATE FUNCTION quick_stats() RETURNS TEXT LANGUAGE JAVASCRIPT AS $$
-  const S = Java.type('com.percona.mle.api.Stats')
+  const S = Java.type('com.percona.mle.stats.Stats')
   const x = [4, 1, null, 3, 2, 50]
   const lr = S.linregress([1, 2, 3, 4], [2, 4.1, 5.9, 8.2])
   return `median ${S.median(x)}, iqr ${S.iqr(x)}, slope ${lr.slope().toFixed(2)} ` +
@@ -128,7 +128,7 @@ INSERT INTO homes VALUES (1, 50, 2, 30, 150), (2, 70, 3, 20, 210), (3, 90, 3, 5,
   (9, 110, 4, 8, 360), (10, 75, 3, 35, 205);
 CREATE PROCEDURE price_model(OUT r TEXT) READS SQL DATA LANGUAGE PYTHON AS $$
     import java
-    Stats = java.type('com.percona.mle.api.Stats')
+    Stats = java.type('com.percona.mle.stats.Stats')
     m = Stats.load('SELECT area, rooms, age, price FROM homes').ols('price', 'area', 'rooms', 'age')
     r = 'r2 %.4f, %s' % (m.r2(), ', '.join('%s %.2f (p %.3f)' % (n, c, p)
                                           for n, c, p in zip(m.names(), m.coefficients(), m.p())))
@@ -172,7 +172,7 @@ CREATE TABLE readings (ts DATETIME, v DOUBLE);
 INSERT INTO readings VALUES ('2026-11-27 10:00:00', 1), ('2026-11-27 10:01:00', 2), ('2026-11-27 10:04:00', 5),
   ('2026-11-27 10:05:30', 8), ('2026-11-27 10:07:00', NULL), ('2026-11-27 10:08:00', 10);
 CREATE PROCEDURE series(OUT r TEXT) READS SQL DATA LANGUAGE JAVASCRIPT AS $$
-  const S = Java.type('com.percona.mle.api.Stats')
+  const S = Java.type('com.percona.mle.stats.Stats')
   const f = S.load('SELECT ts, v FROM readings')
   r = `medians per 5 minutes: ${f.bucket('ts', '5 MINUTE').groupBy('ts').median('v')}\n` +
       `every 2 minutes: ${f.gapFill('ts', '2 MINUTE', 'linear')}`

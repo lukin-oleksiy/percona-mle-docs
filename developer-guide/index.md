@@ -62,7 +62,7 @@ host–worker protocol is specified in `docs/protocol.md` (specification 1.0); c
   - the **V8 worker** (`mle_v8_worker`): the distribution's libnode (V8) as a bare isolate.
 
   The two native workers share C++ in `worker/common/` (the mailbox, the wire reader and writer, statements, RESULT
-  bodies) and install the JVM worker's seccomp filter.
+  bodies) and, like the JVM worker, install the seccomp filter in it.
 
 ## Code map
 
@@ -74,13 +74,13 @@ The repository's README has the full layout table; the main files:
 | `include/mle/` | `protocol.h` (the constants and layouts of the specification), `codec.h`, `worker.h`, `launcher.h`, `launcher_protocol.h`, `value.h`, `defaults.h`, `tzif.hpp` (time zones from the compiled zone files) |
 | `host/` | `codec.cc`, `worker.cc` (the call loop, SQL serving, KILL, waiting), `launcher.cc`, `launcher_protocol.cc`, `defaults.cc` (the worker classes: executables, JVM options, sandbox paths), `tzif.cc` (a reader of the compiled zone files in `$TZDIR` or `/usr/share/zoneinfo`: the component converts `TIMESTAMP` values with it, the V8 worker JavaScript's local time; Appendix A) |
 | `launcher/` | `main.cc` (the poll loop, spawn, pools), `child.cc` (between clone and exec: descriptors, rlimits, Landlock), `cgroup.cc` |
-| `worker/bootstrap/` | `main.cc` (the JVM worker's JNI start), `seccomp.cc` (the filter every worker kind installs) |
-| `worker/src/main/java/com/percona/mle/worker` | the JVM worker: `Main`, `Dispatcher`, `Polyglot`, `JsOracle`, `JavaRoutines`, `GuestSql`, `JsSql`, `PySql`, `JavaSql`, `Values`, `LibraryFileSystem`, `Mailbox`, `Control`, watchers |
+| `worker/graalvm/` | `main.cc` (the JVM worker's JNI start), the Maven build of its Java part (`pom.xml`, `python/pom.xml`) |
+| `worker/graalvm/src/main/java/com/percona/mle/worker` | the JVM worker: `Main`, `Dispatcher`, `Polyglot`, `JsOracle`, `JavaRoutines`, `GuestSql`, `JsSql`, `PySql`, `JavaSql`, `Values`, `LibraryFileSystem`, `Mailbox`, `Control`, watchers |
 | `.../api`, `.../sql` | what routines see: `Mle`, `Vectors`, `Stats`, `MleSqlException`, ...; the SQL object model (`Session`, `SqlResult`, `Row`, ...) |
 | `worker/python/` | GraalPy's numpy virtual environment (GraalPy Maven plugin) |
 | `worker/cpython/` | the CPython worker: `main.cc` (embedding), `module.cc` (`_mlewire`), `codec.cc`, `mailbox.cc`; its Python code in `python/mle_cpython/` (`worker.py`, `sql.py`, ...) |
 | `worker/v8/` | the V8 worker: `worker.cc`, `values.cc`, `modules.cc`, and the JavaScript it embeds (`api.js`, `sql.js`) |
-| `worker/common/` | C++ shared by the CPython and V8 workers |
+| `worker/common/` | C++ shared by the workers: the seccomp filter every worker kind installs (`seccomp.cc`); the rest by the CPython and V8 workers |
 | `tools/` | `mle_package` (the DBA's package tool), `mle_aot_cache` (the JDK AOT cache at install) |
 | `harness/` | `mle_harness`: benchmarks of the host library and JVM workers without mysqld |
 | `unittest/` | GoogleTest binaries (`mle_*-t`), `mle_test_worker` (a scripted worker), `mle_proto_scripts` |

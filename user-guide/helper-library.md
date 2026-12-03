@@ -1,21 +1,28 @@
 # The helper library
 
-`com.percona.mle.api` is a library of statistics and vector functions written in Java and shipped with the JVM
-worker. Java, JavaScript (`LANGUAGE JAVASCRIPT`) and Python (`LANGUAGE PYTHON`) routines call the same code at the
-same speed, so the same job gives the same result in each language. It covers what MySQL's SQL has no function for
-and what people most often do after a `SELECT` with numpy, pandas and scipy: medians and percentiles, correlation,
-regression, tests, rolling windows, time buckets and gap filling; nearest neighbours, diverse results, near
-duplicates, clusters, hybrid ranking, quantized vector sets.
+`com.percona.mle.stats` and `com.percona.mle.vectors` are a library of statistics and vector functions written in Java
+and shipped with the JVM worker. Java, JavaScript (`LANGUAGE JAVASCRIPT`) and Python (`LANGUAGE PYTHON`) routines call
+the same code at the same speed, so the same job gives the same result in each language. It covers what MySQL's SQL
+has no function for and what people most often do after a `SELECT` with numpy, pandas and scipy: medians and
+percentiles, correlation, regression, tests, rolling windows, time buckets and gap filling; nearest neighbours,
+diverse results, near duplicates, clusters, hybrid ranking, quantized vector sets.
 
 [Statistics](statistics.md) and [Vectors](vectors.md) show the library at work; this page is its reference.
 
 ## Using it
 
+**Changed after 0.1.0~rc1:** the classes were in `com.percona.mle.api`; they are now in `com.percona.mle.vectors`
+(`Vectors`, `VectorSet`, `QuantizedSet`, `Matches`, ...) and `com.percona.mle.stats` (`Stats`, `Frame`, `Pca`, ...),
+with no aliases. Routines that name the old classes (`Java.type('com.percona.mle.api.Vectors')`, `java.type(...)`,
+an `import` in a Java class) fail when they are called, and Java libraries or DBA jars built against them must be
+rebuilt. A Java routine's body imports both packages itself. `com.percona.mle.api` keeps `Mle`, `MleSql`,
+`MleSqlException` and `MleJson`.
+
 | Language | The classes | A column (numbers) | A vector |
 |---|---|---|---|
 | Java | `Stats`, `Vectors`, ... (imported) | `double[]` | `float[]` |
-| JavaScript | `Java.type('com.percona.mle.api.Stats')` | an array, `Float64Array`, `Float32Array` | `Float32Array`, an array |
-| Python | `java.type('com.percona.mle.api.Stats')` after `import java` | a numpy array, a list | a numpy array, a list |
+| JavaScript | `Java.type('com.percona.mle.stats.Stats')` | an array, `Float64Array`, `Float32Array` | `Float32Array`, an array |
+| Python | `java.type('com.percona.mle.stats.Stats')` after `import java` | a numpy array, a list | a numpy array, a list |
 
 - **The CPython and V8 workers do not have the library.** `LANGUAGE CPYTHON` routines have numpy, and the scipy,
   pandas or statsmodels packages a DBA installs (see [Packages](packages.md)); `LANGUAGE JS` routines (the V8 worker)
@@ -231,7 +238,7 @@ Principal component analysis (`Stats.pca`, `Frame.pca`, `Vectors.pca`, `VectorSe
 
 ### Stats
 
-Statistics MySQL has no SQL for: percentiles, median, mode, median absolute deviation, a column's summary, histograms, correlation (Pearson, Spearman) and covariance, simple and multiple linear regression with p-values, t-tests, principal components, z-scores, outliers, ranks, rolling windows (median, quantiles), time series; on columns passed in, or on a `Frame` loaded from SQL (columns kept in Java, statistics per group and per time bucket). One Java implementation, the same from Java, JavaScript (`Java.type('com.percona.mle.api.Stats')`) and Python (`java.type(...)`).
+Statistics MySQL has no SQL for: percentiles, median, mode, median absolute deviation, a column's summary, histograms, correlation (Pearson, Spearman) and covariance, simple and multiple linear regression with p-values, t-tests, principal components, z-scores, outliers, ranks, rolling windows (median, quantiles), time series; on columns passed in, or on a `Frame` loaded from SQL (columns kept in Java, statistics per group and per time bucket). One Java implementation, the same from Java, JavaScript (`Java.type('com.percona.mle.stats.Stats')`) and Python (`java.type(...)`).
 
 | Method | |
 |---|---|

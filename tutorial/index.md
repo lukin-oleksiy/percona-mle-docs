@@ -461,7 +461,7 @@ it, so that only the recommendations are shown. `\G` shows the multi-line text w
 
 JavaScript and Java have no numpy, and some work compares whole tables rather than one query: "related items" for
 every row of a catalogue compares every row with every other. For both, MLE has a vector helper,
-`com.percona.mle.api.Vectors`. It computes dot products, cosine similarity, Euclidean distance and the k nearest
+`com.percona.mle.vectors.Vectors`. It computes dot products, cosine similarity, Euclidean distance and the k nearest
 rows (for one query, for many, or for every row against all others), with SIMD instructions and, for large work,
 several threads. It is the same in all three languages, and it stays compiled in the worker from one session to
 the next.
@@ -473,7 +473,7 @@ many rows without copying them. Related items for the whole catalogue, written t
 CREATE TABLE related (id BIGINT UNSIGNED, rel BIGINT UNSIGNED, similarity FLOAT, PRIMARY KEY (id, rel));
 CREATE PROCEDURE find_related(IN k INT) MODIFIES SQL DATA
 LANGUAGE JAVASCRIPT AS $$
-  const Vectors = Java.type('com.percona.mle.api.Vectors');
+  const Vectors = Java.type('com.percona.mle.vectors.Vectors');
   const all = Vectors.load('SELECT id, embedding FROM items');
   const found = all.related(k, 'cosine');
   session.runSql('DELETE FROM related');
@@ -526,7 +526,7 @@ And in Python, the items nearest to item 3 by Euclidean distance (`nearestTo` le
 CREATE PROCEDURE like_this(IN item BIGINT, OUT result TEXT) READS SQL DATA
 LANGUAGE PYTHON AS $$
     import java
-    Vectors = java.type('com.percona.mle.api.Vectors')
+    Vectors = java.type('com.percona.mle.vectors.Vectors')
     m = Vectors.load('SELECT id, embedding FROM items').nearestTo(item, 2, 'euclidean')
     result = ', '.join('%d (distance %.3f)' % (m.id(i), m.score(i)) for i in range(m.size()))
 $$;
@@ -548,7 +548,7 @@ Python), a list of numbers, or a list of vectors for the rows. The `cosine` func
 ```sql
 CREATE FUNCTION similarity(a VECTOR(4), b VECTOR(4)) RETURNS FLOAT DETERMINISTIC
 LANGUAGE JAVASCRIPT AS $$
-  return Java.type('com.percona.mle.api.Vectors').cosine(a, b);
+  return Java.type('com.percona.mle.vectors.Vectors').cosine(a, b);
 $$;
 ```
 

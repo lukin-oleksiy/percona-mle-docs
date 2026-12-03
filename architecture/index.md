@@ -53,7 +53,7 @@ own form:
 - `JSON` becomes objects.
 
 **One vector helper.**
-- `com.percona.mle.api.Vectors` (dot products, cosine similarity, distances, the k nearest rows) is written once
+- `com.percona.mle.vectors.Vectors` (dot products, cosine similarity, distances, the k nearest rows) is written once
   in Java, with SIMD instructions and threads.
 - JavaScript and Python call it like a library of their own (`Java.type(...)`, `java.type(...)`), at the same speed
   as Java.

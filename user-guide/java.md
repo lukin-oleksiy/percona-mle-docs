@@ -25,9 +25,9 @@ SELECT loan_payment(10000, 0.05, 36) AS monthly;
 
 ## The body
 
-- **Imports:** `java.math.*`, `java.time.*`, `java.util.*` and MLE's API (`com.percona.mle.api.*`,
-  `com.percona.mle.sql.*`) are imported; other classes by their full name (`java.util.regex.Pattern`), or in a
-  class of your own (below).
+- **Imports:** `java.math.*`, `java.time.*`, `java.util.*`, MLE's API (`com.percona.mle.api.*`,
+  `com.percona.mle.sql.*`) and its helper library (`com.percona.mle.vectors.*`, `com.percona.mle.stats.*`) are
+  imported; other classes by their full name (`java.util.regex.Pattern`), or in a class of your own (below).
 - **Parameters** are variables of the types below, boxed so that `NULL` is `null`.
 - **`return`** gives the result; `return null` is `NULL`.
 - **Errors at `CREATE`:** `javac`'s messages, with the line:

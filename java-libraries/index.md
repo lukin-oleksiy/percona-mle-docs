@@ -129,7 +129,7 @@ SELECT js_det('[[4, 7], [2, 6]]') AS det;
 
 | Job | Use | Notes |
 |---|---|---|
-| Vectors: similarity, distances, the k nearest rows, related items | the built-in **vector helper** (`com.percona.mle.api.Vectors`, see the tutorial) | nothing to install; SIMD and threads; the same from all three languages |
+| Vectors: similarity, distances, the k nearest rows, related items | the built-in **vector helper** (`com.percona.mle.vectors.Vectors`, see the tutorial) | nothing to install; SIMD and threads; the same from all three languages |
 | Arrays and numeric work in general | **numpy** in Python routines | the main tool; one thread is enough for most jobs |
 | Linear algebra in Java (solving, inverting, decompositions) | **EJML** (Apache 2.0): `org.ejml:ejml-ddense` (`double`) or `ejml-fdense` (`float`) | use the single-thread operations (`CommonOps_DDRM`, `CommonOps_FDRM`), **not** the `_MT_` ones |
 | | **ojAlgo** (MIT): `org.ojalgo:ojalgo` | call `org.ojalgo.OjAlgoUtils.limitThreadsTo(1)` first |
