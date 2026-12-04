@@ -147,12 +147,12 @@ import a library depends on the routine (its schema and `USING`). A changed libr
 - `com.percona.mle.vectors`: `Vectors`, `VectorSet`, `QuantizedSet`, `Matches` and the other results (the vector
   helper).
 - `com.percona.mle.stats`: `Stats` and the statistics classes, `Frame`.
-- `com.percona.mle.internal` (not for routines): `VectorEngine` (the kernels and their threads), `GuestVectors`
-  (guest arrays to Java) and `LibraryAccess`, through which one library package reaches another's package-private
-  members (the engine builds `Matches` with their constructor; `Vectors.pca` calls `Pca.ofRows`), so these stay out of
-  the guests' API. `Polyglot.lookupAllowed` refuses the package to JavaScript and Python. Java routines cannot compile
-  against it (`JavaRoutines` hides it, and `com.percona.mle.worker`, from javac: an error at `CREATE`) nor load it
-  (`ApiLoader`).
+- `com.percona.mle.internal` (not for routines): `VectorEngine` (the kernels and their threads) and `GuestVectors`
+  (guest arrays to Java). The packages split the source tree for its maintainers, not to restrict routines: members
+  one package needs of another are public and check their arguments (the engine builds its results with the
+  `Matches` constructor; `Vectors.pca` calls `Pca.ofRows`). `Polyglot.lookupAllowed` refuses the package to
+  JavaScript and Python. Java routines cannot compile against it (`JavaRoutines` hides it, and
+  `com.percona.mle.worker`, from javac: an error at `CREATE`) nor load it (`ApiLoader`).
 
 These are the JVM worker's only.
 

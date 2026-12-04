@@ -227,6 +227,7 @@ Principal component analysis (`Stats.pca`, `Frame.pca`, `Vectors.pca`, `VectorSe
 
 | Method | |
 |---|---|
+| `Pca.ofRows(rows, k)` | The principal components of rows of float vectors, as `Vectors.pca` and `VectorSet.pca` |
 | `components()` | The components, k x p |
 | `explainedVariance()` | The variance along each component (n - 1), largest first |
 | `explainedVarianceRatio()` | Each component's share of the total variance |
