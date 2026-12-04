@@ -46,13 +46,14 @@ host–worker protocol is specified in `docs/protocol.md` (specification 1.0); c
 - **`component_lang_router`** (in the server; built with `js_lang` or `-DWITH_LANG_ROUTER=ON`) implements the
   server's external-program services and sends each routine to the component of its language. It lets MLE and
   `js_lang` (V8 inside mysqld) run side by side.
-- **`component_mle`** (this repository's `component/`) implements those services for `JAVASCRIPT`, `PYTHON` and
+- **`component_mle`** (this repository's `component_mle/`) implements those services for `JAVASCRIPT`, `PYTHON` and
   `JAVA` (the JVM worker), `CPYTHON` (the CPython worker) and `JS` (the V8 worker): it keeps per-session state,
   prepares and calls routines in workers, runs their SQL, and provides the `mle.*` system variables, the `mle_*`
   status variables and UDFs.
-- **The host library** (`host/`, `include/mle/`) is the mysqld side of the protocol: the codec, the worker client
-  (the call loop), the launcher client, the set-up of each worker class (`defaults.cc`). It has no MySQL
-  dependencies; the unit tests and the harness use it without mysqld.
+- **The host library** (`host/`, its API in `include/mle/`) is the mysqld side of the protocol: the codec, the
+  worker client (the call loop), the launcher client, the set-up of each worker class (`defaults.cc`). It has no
+  MySQL dependencies; the unit tests and the harness use it without mysqld. It builds on `shared/`, the code every
+  MLE process uses: the protocol's constants and layouts, the launcher's messages, the zone files' reader.
 - **`mle_launcher`** (`launcher/`) starts and sandboxes workers on request. mysqld never forks.
 - **The workers** (`worker/`), three kinds that speak the same protocol and give guest code the same SQL API:
   - the **JVM worker**: a small C++ bootstrap (`mle_worker`) that installs seccomp and starts a JVM through JNI, and
@@ -70,20 +71,21 @@ The repository's README has the full layout table; the main files:
 
 | Directory | What |
 |---|---|
-| `component/` | `component.cc` (registration, services), `session.cc` (per-session state, workers per principal and kind, prepare, call, report, KILL), `routine.cc` (a routine's description and arguments), `sql.cc` (SqlRunner: SQL from routines), `engine.cc` (launcher, worker kinds, per-account cache), `settings.cc`, `status.cc`, `udfs.cc`, `accounts.cc` (accounts that change), `time_zone.cc` |
-| `include/mle/` | `protocol.h` (the constants and layouts of the specification), `codec.h`, `worker.h`, `launcher.h`, `launcher_protocol.h`, `value.h`, `defaults.h`, `tzif.hpp` (time zones from the compiled zone files) |
-| `host/` | `codec.cc`, `worker.cc` (the call loop, SQL serving, KILL, waiting), `launcher.cc`, `launcher_protocol.cc`, `defaults.cc` (the worker classes: executables, JVM options, sandbox paths), `tzif.cc` (a reader of the compiled zone files in `$TZDIR` or `/usr/share/zoneinfo`: the component converts `TIMESTAMP` values with it, the V8 worker JavaScript's local time; Appendix A) |
+| `component_mle/` | `component.cc` (registration, services), `session.cc` (per-session state, workers per principal and kind, prepare, call, report, KILL), `routine.cc` (a routine's description and arguments), `sql.cc`, `sql_statements.cc`, `sql_results.cc` (SqlRunner: SQL from routines), `engine.cc` (launcher, worker kinds, per-account cache), `privileges.cc` (`CREATE_<LANGUAGE>_ROUTINE`), `settings.cc`, `status.cc`, `udfs.cc`, `accounts.cc` (accounts that change), `time_zone.cc` |
+| `include/mle/` | the host library's API: `codec.h`, `value.h`, `worker.h`, `launcher.h`, `defaults.h` |
+| `host/` | `codec.cc`, `worker.cc` (the call loop, SQL serving, KILL, waiting), `launcher.cc`, `defaults.cc` (the worker classes: executables, JVM options, sandbox paths) |
+| `shared/` | used by every process: `protocol.h` (the constants and layouts of the specification), `launcher_protocol.h/.cc` (the launcher's messages), `tzif.h/.cc` (a reader of the compiled zone files in `$TZDIR` or `/usr/share/zoneinfo`: the component converts `TIMESTAMP` values with it, the V8 worker JavaScript's local time; Appendix A) |
 | `launcher/` | `main.cc` (the poll loop, spawn, pools), `child.cc` (between clone and exec: descriptors, rlimits, Landlock), `cgroup.cc` |
 | `worker/graalvm/` | `main.cc` (the JVM worker's JNI start), the Maven build of its Java part (`pom.xml`, `python/pom.xml`) |
 | `worker/graalvm/src/main/java/com/percona/mle/worker` | the JVM worker: `Main`, `Dispatcher`, `Polyglot`, `JsOracle`, `JavaRoutines`, `GuestSql`, `JsSql`, `PySql`, `JavaSql`, `Values`, `LibraryFileSystem`, `Mailbox`, `Control`, watchers |
-| `.../api`, `.../sql` | what routines see: `Mle`, `Vectors`, `Stats`, `MleSqlException`, ...; the SQL object model (`Session`, `SqlResult`, `Row`, ...) |
-| `worker/python/` | GraalPy's numpy virtual environment (GraalPy Maven plugin) |
+| `.../api`, `.../sql`, `.../vectors`, `.../stats` | what routines see: `Mle`, `MleSqlException`, ...; the SQL object model (`Session`, `SqlResult`, `Row`, ...); the vector and statistics library (`Vectors`, `Stats`, ...) |
+| `worker/graalvm/python/` | GraalPy's numpy virtual environment (GraalPy Maven plugin) |
 | `worker/cpython/` | the CPython worker: `main.cc` (embedding), `module.cc` (`_mlewire`), `codec.cc`, `mailbox.cc`; its Python code in `python/mle_cpython/` (`worker.py`, `sql.py`, ...) |
 | `worker/v8/` | the V8 worker: `worker.cc`, `values.cc`, `modules.cc`, and the JavaScript it embeds (`api.js`, `sql.js`) |
 | `worker/common/` | C++ shared by the workers: the seccomp filter every worker kind installs (`seccomp.cc`); the rest by the CPython and V8 workers |
 | `tools/` | `mle_package` (the DBA's package tool), `mle_aot_cache` (the JDK AOT cache at install) |
-| `harness/` | `mle_harness`: benchmarks of the host library and JVM workers without mysqld |
-| `unittest/` | GoogleTest binaries (`mle_*-t`), `mle_test_worker` (a scripted worker), `mle_proto_scripts` |
+| `perf/harness/` | `mle_harness`: benchmarks of the host library and JVM workers without mysqld |
+| `unittest/` | GoogleTest binaries (`mle_*-t`), in a directory per what they test (`shared/`, `host/`, `launcher/`, `component_mle/`, `worker/`); `support/`: their shared helpers, `mle_test_worker` (a scripted worker), `mle_proto_scripts` |
 | `mysql-test/suite/component_mle/` | the MTR suite |
 | `docs/` | `protocol.md` (the specification), `limits.md`, `prewarming.md`; the `mle_docs` target (Doxygen and Javadoc) |
 | `cmake/`, `packaging/`, `docker/`, `perf/` | building against a server tree, packages (deb, rpm, AppArmor, SELinux), images, benchmarks |

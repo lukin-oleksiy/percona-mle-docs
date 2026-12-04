@@ -68,7 +68,7 @@ A `Session` per THD (in the THD slot), created at a session's first MLE routine:
 THD's kill handler to the workers of the call; it is installed only once a request waits long enough for the host to
 sleep (`install_kill_handler`), since a short call doesn't need it.
 
-### SQL from routines (`sql.cc`)
+### SQL from routines (`sql.h`; `sql.cc`, `sql_statements.cc`, `sql_results.cc`)
 
 `SqlRunner` runs a call's statements through the server's component services (`mysql_stmt_factory`,
 `mysql_stmt_execute`, `mysql_stmt_execute_direct`, `mysql_stmt_bind`, `mysql_stmt_result`, `mysql_stmt_metadata`,

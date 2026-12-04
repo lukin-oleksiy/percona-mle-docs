@@ -197,10 +197,10 @@ environment (V8 itself is not built here).
 
 ## Shared by the native workers
 
-`worker/common/`: `mailbox.hpp/.cc` (the start-up checks of §2, turns and waiting, chunks both ways with the size
+`worker/common/`: `mailbox.h/.cc` (the start-up checks of §2, turns and waiting, chunks both ways with the size
 limits, the dialogue's grammar, `READY`, `TAINTED`, the statistics, the control socket and the interrupt
-bookkeeping of §11.1), `wire.hpp` (bounds-checked reading and writing; every protocol failure ends the process),
-`statements.hpp` (the statement states of §10.1), `result.hpp/.cc` (`RESULT` bodies). What an engine does around a
+bookkeeping of §11.1), `wire.h` (bounds-checked reading and writing; every protocol failure ends the process),
+`statements.h` (the statement states of §10.1), `result.h/.cc` (`RESULT` bodies). What an engine does around a
 sleep and on an interrupt are its hooks. The JVM worker has the same in Java (`Mailbox`, `MessageReader`,
 `Statements`).
 

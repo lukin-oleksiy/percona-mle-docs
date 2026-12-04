@@ -4,7 +4,7 @@
 mysqld and a worker talk through a shared-memory mailbox and a control socket. The protocol is specified in the code
 repository's `docs/protocol.md`, **specification 1.0**: the region, turns, messages, encoding, the dialogue, SQL from
 guest code, interruption, limits, validation, versioning, sequence diagrams and test vectors. This page is a map of
-it; where they differ, the specification is right. `include/mle/protocol.h` holds its constants and layouts for the
+it; where they differ, the specification is right. `shared/protocol.h` holds its constants and layouts for the
 C++ side: the host library (`codec.cc`, `worker.cc`), the launcher and the native workers (through `worker/common/`)
 include it; the JVM worker mirrors it in `Wire.java`, kept in sync by hand.
 

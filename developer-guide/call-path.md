@@ -3,7 +3,7 @@
 
 What happens for `CREATE FUNCTION f(...) LANGUAGE PYTHON AS $$ ... $$` and then `SELECT f(1)`: through the server, the
 router, `component_mle`, the host library, the mailbox and the worker, with SQL coming back, and how errors and `KILL`
-travel. Function names refer to `component/`, `host/` and the JVM worker's Java classes; the CPython and V8
+travel. Function names refer to `component_mle/`, `host/` and the JVM worker's Java classes; the CPython and V8
 workers do the same in their own code ([The workers](worker.md)). `REVIEWING.md` in the code repository follows the
 same path with every function name.
 
@@ -20,7 +20,7 @@ same path with every function name.
                                                        │ CALL ──────────────▶ Dispatcher.call (worker)
                                                        │                        │ Polyglot / JavaRoutines
                                                        │ ◀──── SQL ─────────────┤ session.run_sql(...)
-                                                       │ SqlRunner (sql.cc)     │
+                                                       │ SqlRunner (sql*.cc)    │
                                                        │ ───── SQL_RESULT ────▶ │
                                                        │ ◀──── RESULT ──────────┘
                                                      Session::report, Routine::store_results
@@ -100,7 +100,7 @@ sequenceDiagram
 While the host waits for a `RESULT`, the worker may send `SQL` instead (the routine called `session.run_sql`); the
 host serves it inside the same call (`Worker::serve_sql` → `CallHooks` → `SqlRunner`):
 
-- **`SqlRunner`** (`sql.cc`) runs it through the server's statement services in the caller's session
+- **`SqlRunner`** (`sql.h`, `sql*.cc`) runs it through the server's statement services in the caller's session
   (`mysql_stmt_execute_direct` for text without parameters; prepare, bind and execute otherwise, without a cursor:
   the statement service's `use_cursor` attribute, exp note 44). Either way the server buffers the whole result, up
   to `mle.sql_result_max`; a cursor would copy it into a temporary table first. A server without the attribute

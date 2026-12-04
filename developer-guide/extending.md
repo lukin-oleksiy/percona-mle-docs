@@ -6,7 +6,7 @@ guide page that describes the behaviour, and a run of `check_docs.py` when users
 
 ## A system variable
 
-1. `component/settings.cc`: a `reg("name", flags, comment, check, update, &arg, &var)` call in
+1. `component_mle/settings.cc`: a `reg("name", flags, comment, check, update, &arg, &var)` call in
    `register_settings`, the argument `arg` with default and limits (`def_val`, `min_val`, `max_val`). Names are
    `mle.<name>`; `PLUGIN_VAR_READONLY | PLUGIN_VAR_NOPERSIST` for paths and anything that must not change at run
    time.
@@ -22,7 +22,7 @@ guide page that describes the behaviour, and a run of `check_docs.py` when users
 
 ## A UDF
 
-1. `component/udfs.cc`: a class `<name>_impl` with a constructor (argument checks, result type, nullability) and
+1. `component_mle/udfs.cc`: a class `<name>_impl` with a constructor (argument checks, result type, nullability) and
    `calculate`, defined with `DECLARE_STRING_UDF_AUTO(name)` or `DECLARE_INT_UDF_AUTO(name)` and listed with
    `DECLARE_UDF_INFO_AUTO(name)` in `g_udfs` (the `mysqlpp` wrappers register and unregister them).
 2. Throw `std::invalid_argument` for errors the caller should see (`ER_UDF_ERROR` with the message); privilege checks
@@ -51,9 +51,9 @@ into each of them.
 
 ## A data type
 
-1. `component/routine.cc`, `describe()`: the SQL type's wire tag and `ParamType` (name, length, precision, scale).
+1. `component_mle/routine.cc`, `describe()`: the SQL type's wire tag and `ParamType` (name, length, precision, scale).
 2. The server side's reading and binding: `Routine::read_args`, `Routine::store_results`, and `read_row` /
-   `bind_value` in `sql.cc` for SQL from routines.
+   `bind_value` (`sql_results.cc`, `sql_statements.cc`) for SQL from routines.
 3. The codec, if a new tag is needed: the specification first (`docs/protocol.md` §7.2, §7.3; a new SQL type needs
    at least a minor version), then `protocol.h`, `codec.cc`, `mle_codec-t`, `Wire.java`, `Values.read`,
    `worker/common/`.
@@ -70,8 +70,8 @@ GraalVM languages (Ruby, R, WebAssembly) fit the JVM worker's polyglot `Context`
 kind, as the CPython and V8 workers are.
 
 1. **The server:** the language name in `CREATE ... LANGUAGE x` must reach the component: a bit of `Language` and
-   `language_bit` (`mle_component.h`), `mle.languages` (`settings.cc`), the capability query, a dynamic privilege
-   `CREATE_<X>_ROUTINE` (`kPrivileges`, `session.cc`), the display name for errors (`display_language`). Its
+   `language_bit` (`component_mle/component.h`), `mle.languages` (`settings.cc`), the capability query, a dynamic privilege
+   `CREATE_<X>_ROUTINE` (`kPrivileges`, `privileges.cc`), the display name for errors (`display_language`). Its
    identifier in the protocol goes into the specification's Appendix B.1.
 2. **In the JVM worker:** the language's jars (`worker/graalvm/pom.xml`), `Polyglot.prepare` (wrapping a body with the
    parameters, fresh globals per call), argument and result conversion (`hostForm`, `toJava`), the SQL API's
@@ -98,5 +98,6 @@ See [The wire protocol](protocol.md#changing-the-protocol).
 - **The worker is untrusted:** validate everything the host decodes; bound what a worker can make mysqld allocate.
 - **Spec first:** a protocol change, or a weakness found in it while coding, goes into `docs/protocol.md` first,
   then into the host and every worker.
-- **C++20,** `.hpp` for new headers (`.h` where the server's conventions came first); Java 25.
+- **C++20,** headers `.h`; includes of the project's headers are paths from the repository's root
+  (`"component_mle/session.h"`, `"shared/protocol.h"`), libmle_host's API is `"mle/worker.h"`; Java 25.
 - **Behaviour the user sees** goes into the user guide in the same change, with a runnable example.
