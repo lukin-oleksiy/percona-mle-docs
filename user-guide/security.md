@@ -53,6 +53,11 @@ Each worker is a separate process, started by `mle_launcher` and locked down by 
 any code:
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart LR
   M["mysqld<br/>(another process)"] <-->|"shared memory,<br/>control socket"| WP
   subgraph MAC["AppArmor or SELinux"]
@@ -64,6 +69,16 @@ flowchart LR
       end
     end
   end
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef client fill:#f3f4f6,stroke:#6b7280,color:#000
+  class M host
+  class WP worker
+  style MAC fill:#fef3c7,stroke:#b45309,color:#000
+  style CG fill:#fde68a,stroke:#b45309,color:#000
+  style LL fill:#fcd34d,stroke:#b45309,color:#000
+  style SC fill:#fbbf24,stroke:#b45309,color:#000
 ```
 
 - **Files:** it can read only what it needs (MLE's files, the package directory, system libraries) and write

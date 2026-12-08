@@ -68,8 +68,12 @@ has its worker killed; the session's next call gets a new one.
 sequenceDiagram
   participant K as Session 2
   participant A as Session 1
+  box rgba(59, 130, 246, 0.1) mysqld
   participant S as mysqld
+  end
+  box rgba(34, 197, 94, 0.12) worker process
   participant W as Worker
+  end
   A->>S: SELECT spin()
   S->>W: CALL spin
   K->>S: KILL QUERY 42

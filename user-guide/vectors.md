@@ -14,7 +14,7 @@ sequenceDiagram
   participant A as Application
   participant S as mysqld
   participant W as Routine (worker)
-  rect rgb(245, 245, 245)
+  rect rgba(107, 114, 128, 0.1)
   Note over A,S: from the application: a round trip per query
   A->>S: query 1: candidates
   S->>A: rows
@@ -23,7 +23,7 @@ sequenceDiagram
   A->>S: query 3: write back
   S->>A: OK
   end
-  rect rgb(235, 245, 235)
+  rect rgba(34, 197, 94, 0.12)
   Note over A,W: in a routine: one round trip
   A->>S: CALL recommend(...)
   S->>W: CALL

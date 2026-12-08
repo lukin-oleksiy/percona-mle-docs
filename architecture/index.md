@@ -12,19 +12,43 @@ has three kinds of worker: the JVM worker, which runs `LANGUAGE JAVASCRIPT`, `PY
 CPython and V8 workers, which run one language each (`LANGUAGE CPYTHON`, `LANGUAGE JS`). This page is about the JVM
 worker. It is a single JVM:
 
-```text
- mysqld + component_mle                         worker process (one JVM, sandboxed)
- ┌──────────────────────┐   shared memory   ┌───────────────────────────────────────────────────────┐
- │ CREATE FUNCTION ...  │ ◀───────────────▶ │  Java routines        polyglot Context                │
- │ LANGUAGE JAVASCRIPT  │   calls, SQL,     │  (compiled by javac)  ┌──────────────┬───────────────┐ │
- │        | PYTHON      │   results         │                       │ JavaScript   │ Python        │ │
- │        | JAVA        │                   │                       │ (GraalJS)    │ (GraalPy,     │ │
- │ SQL from routines    │                   │                       │              │  numpy)       │ │
- └──────────────────────┘                   │                       └──────────────┴───────────────┘ │
-                                            │  shared Java core: SQL API · value codec ·             │
-                                            │  vector helper · libraries · sandbox rules             │
-                                            │  JIT: C2 (Java), Graal (JS, Python) · one heap · limits │
-                                            └───────────────────────────────────────────────────────┘
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart LR
+  subgraph MY["mysqld + component_mle"]
+    direction TB
+    DDL["CREATE FUNCTION ...<br/>LANGUAGE JAVASCRIPT,<br/>PYTHON or JAVA"]
+    SQL["SQL from routines"]
+  end
+  subgraph WK["worker process: one JVM, sandboxed"]
+    direction TB
+    subgraph CTX["polyglot Context"]
+      direction LR
+      JS["JavaScript<br/>GraalJS"]
+      PY["Python<br/>GraalPy, numpy"]
+    end
+    JR["Java routines<br/>compiled by javac"]
+    CORE["shared Java core<br/>SQL API · value codec · vector helper<br/>libraries · sandbox rules"]
+    RT["JIT: C2 for Java, Graal for JS and Python<br/>one heap · one set of limits"]
+    JS & PY & JR --> CORE
+    CORE ~~~ RT
+  end
+  MY <==>|"shared memory<br/>calls, SQL, results"| WK
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef lang fill:#ffffff,stroke:#15803d,color:#000
+  classDef fixed fill:#f3f4f6,stroke:#6b7280,color:#000
+  class DDL,SQL host
+  class JS,PY,JR lang
+  class CORE worker
+  class RT fixed
+  style MY fill:#3b82f61a,stroke:#1d4ed8
+  style WK fill:#22c55e1f,stroke:#15803d
+  style CTX fill:#22c55e33,stroke:#15803d,stroke-dasharray:4 3
 ```
 
 - **Java routines** are ordinary Java classes, compiled with `javac` inside the worker and run by the JVM.
@@ -47,10 +71,32 @@ worker. It is a single JVM:
   all three. Reading a result row costs about the same in each language (a fraction of a microsecond).
 
 **One conversion of values.** Arguments and results are decoded once, in Java, and handed to each language in its
-own form:
-- `VECTOR` becomes a `Float32Array`, a numpy array or a `float[]`;
-- `DECIMAL` becomes a string or Python's `Decimal`;
-- `JSON` becomes objects.
+own form (the type tables of [JavaScript](../user-guide/javascript.md), [Python](../user-guide/python.md) and
+[Java](../user-guide/java.md) list every type):
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart LR
+  ARGS["SQL arguments<br/>VECTOR · DECIMAL · JSON"]
+  CODEC["value codec, in Java<br/>decodes once"]
+  JS["<b>JavaScript</b><br/>Float32Array · string · parsed object"]
+  PY["<b>Python</b><br/>numpy float32 array · Decimal · dict, list"]
+  JV["<b>Java</b><br/>float[] · BigDecimal · String"]
+  ARGS --> CODEC
+  CODEC --> JS & PY & JV
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef lang fill:#ffffff,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef fixed fill:#f3f4f6,stroke:#6b7280,color:#000
+  class ARGS host
+  class CODEC worker
+  class JS,PY,JV lang
+```
 
 **One vector helper.**
 - `com.percona.mle.vectors.Vectors` (dot products, cosine similarity, distances, the k nearest rows) is written once
@@ -67,6 +113,49 @@ own form:
     (`Mle.importPython("numpy")`);
   - npm packages from Python (`import_js(...)`) and Java (`Mle.importJs(...)`);
   - Java jars from JavaScript and Python (`Java.type('...')`, `java.type('...')`).
+
+Every language reaches every kind of code through the polyglot runtime, as in-process calls
+([Languages together](../user-guide/polyglot.md) gives the call for each pair):
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart LR
+  subgraph WK["one JVM worker: one process, one heap"]
+    direction LR
+    subgraph R["routines"]
+      direction TB
+      JS["JavaScript"]
+      PY["Python"]
+      JV["Java"]
+      JS ~~~ PY ~~~ JV
+    end
+    HUB(("polyglot<br/>interop<br/>about 0.1 µs<br/>a call"))
+    subgraph C["code they can use"]
+      direction TB
+      LIB["CREATE LIBRARY modules<br/>in any of the three languages"]
+      NPM["npm packages"]
+      PYM["Python modules<br/>numpy, PyPI"]
+      JAR["Java classes<br/>the DBA's jars, the helper library"]
+      LIB ~~~ NPM ~~~ PYM ~~~ JAR
+    end
+    R <==> HUB <==> C
+  end
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef lang fill:#ffffff,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef fixed fill:#f3f4f6,stroke:#6b7280,color:#000
+  class JS,PY,JV lang
+  class HUB worker
+  class LIB,NPM,PYM,JAR fixed
+  style WK fill:#22c55e1f,stroke:#15803d
+  style R fill:#22c55e33,stroke:#15803d
+  style C fill:#6b72801a,stroke:#6b7280
+```
 
 ```sql
 CREATE LIBRARY geo LANGUAGE JAVA AS $$
@@ -103,6 +192,33 @@ JavaScript and Java ([Languages together](../user-guide/polyglot.md) has the det
 - they can't look up the worker's own classes;
 - libraries come from a read-only virtual file system;
 - they can't open network sockets or start processes.
+
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart LR
+  subgraph OS["process sandbox: Landlock, seccomp, cgroup limits"]
+    direction LR
+    subgraph PG["polyglot access controls"]
+      G["JavaScript and Python code"]
+    end
+    N1["no reflection, class loading,<br/>threads, processes or JVM management;<br/>no lookup of the worker's classes"]
+    N2["libraries from a read-only<br/>virtual file system;<br/>no sockets"]
+    PG ~~~ N1 ~~~ N2
+  end
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef lang fill:#ffffff,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef fixed fill:#f3f4f6,stroke:#6b7280,color:#000
+  class G lang
+  class N1,N2 fixed
+  style OS fill:#fef3c7,stroke:#b45309,color:#000
+  style PG fill:#bbf7d0,stroke:#15803d,color:#000
+```
 
 A `KILL` interrupts the running code of any language. The process sandbox (Landlock, cgroups) remains the outer
 boundary.

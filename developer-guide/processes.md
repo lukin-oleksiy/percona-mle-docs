@@ -30,6 +30,11 @@ the first datagram). The launcher is single-threaded: a poll loop over that sock
 The processes, and what mysqld holds for each worker it was handed:
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart TB
   LH["mysqld<br/>component_mle + libmle_host"] <-->|"SOCK_SEQPACKET socket<br/>(the launcher's fd 3)"| L[mle_launcher]
   L -->|"clone3 into a cgroup leaf, exec"| WK
@@ -44,6 +49,14 @@ flowchart TB
   MB --- WK
   CS -->|INTERRUPT, EOF| WK
   PF -.->|kill, liveness| WK
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef client fill:#f3f4f6,stroke:#6b7280,color:#000
+  class LH host
+  class L,MB,CS,PF infra
+  class WK worker
+  style HELD fill:#3b82f61a,stroke:#1d4ed8,stroke-dasharray:4 3
 ```
 
 - **Spawning a worker** (`spawn`):

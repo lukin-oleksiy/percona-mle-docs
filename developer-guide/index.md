@@ -26,21 +26,40 @@ host–worker protocol is specified in `docs/protocol.md` (specification 1.0); c
 
 ## The parts
 
-```text
- mysqld                                                worker processes (one per session, principal and kind)
- ┌────────────────────────────────────────────┐        ┌───────────────────────────────────────────────┐
- │ stored programs (SQL layer)                │        │ JVM worker (mle_worker): seccomp, then a JVM  │
- │   │  external_program_* services            │mailbox │   through JNI: GraalJS, GraalPy (+ numpy),    │
- │   ▼                                         │(memfd, │   Java routines, SQL API, vector library      │
- │ component_lang_router  (server)            │ futex) ├───────────────────────────────────────────────┤
- │   │  routes by language                    │◀──────▶│ CPython worker (mle_cpython_worker):          │
- │   ▼                                         │control │   the distribution's CPython, numpy           │
- │ component_mle (percona-mle)                │socket  ├───────────────────────────────────────────────┤
- │   sessions · routines · SqlRunner · UDFs   │        │ V8 worker (mle_v8_worker): libnode's V8       │
- │   libmle_host: codec, worker & launcher    │        └───────────────────────────────────────────────┘
- │   clients                                  │                    ▲ clone3, cgroup leaf, Landlock
- │                                            │──── socket ───▶ mle_launcher (one per engine)
- └────────────────────────────────────────────┘
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart LR
+  subgraph MY["mysqld"]
+    direction TB
+    SP["stored programs<br/>(SQL layer)"]
+    LR["<b>component_lang_router</b> (server)<br/>routes by language"]
+    CMS["<b>component_mle</b> (percona-mle)<br/>sessions · routines · SqlRunner · UDFs"]
+    HL["<b>libmle_host</b><br/>codec · worker and launcher clients"]
+    SP -->|"external_program_* services"| LR --> CMS --> HL
+  end
+  L["<b>mle_launcher</b><br/>one per engine"]
+  subgraph WK["worker processes: one per session, principal and kind"]
+    direction TB
+    J["<b>JVM worker</b> (mle_worker)<br/>seccomp, then a JVM through JNI:<br/>GraalJS, GraalPy + numpy, Java routines,<br/>SQL API, vector library"]
+    P["<b>CPython worker</b> (mle_cpython_worker)<br/>the distribution's CPython, numpy"]
+    V["<b>V8 worker</b> (mle_v8_worker)<br/>libnode's V8"]
+    J ~~~ P ~~~ V
+  end
+  MY -->|"socket"| L
+  L -->|"clone3, cgroup leaf,<br/>Landlock"| WK
+  MY <==>|"mailbox (memfd, futex),<br/>control socket"| WK
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  class SP,LR,CMS,HL host
+  class J,P,V worker
+  class L infra
+  style MY fill:#3b82f61a,stroke:#1d4ed8
+  style WK fill:#22c55e1f,stroke:#15803d
 ```
 
 - **`component_lang_router`** (in the server; built with `js_lang` or `-DWITH_LANG_ROUTER=ON`) implements the

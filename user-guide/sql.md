@@ -8,8 +8,12 @@ server refuses statements in functions and triggers).
 ```mermaid
 sequenceDiagram
   participant C as Client
-  participant S as mysqld (your session)
+  box rgba(59, 130, 246, 0.1) mysqld
+  participant S as your session
+  end
+  box rgba(34, 197, 94, 0.12) worker process
   participant W as Worker
+  end
   C->>S: CALL report(2026)
   S->>W: CALL report, its arguments
   W->>S: SQL: SELECT ... WHERE year = ?

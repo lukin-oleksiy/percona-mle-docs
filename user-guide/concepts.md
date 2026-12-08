@@ -126,19 +126,37 @@ Routines don't run inside mysqld. They run in **workers**: separate processes, s
 that MLE starts and stops.
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart LR
   C([Client]) -->|"CALL p()"| R
   subgraph S["mysqld"]
     R["language router"] --> M["component_mle<br/>sessions, SQL from routines"]
   end
-  M -->|"asks for workers"| L["mle_launcher<br/>starts and sandboxes them"]
-  subgraph W["workers: one per session, account and kind"]
+  L["mle_launcher<br/>starts and sandboxes them"]
+  subgraph W["workers: one per session,<br/>account and kind"]
+    direction TB
     J["JVM worker<br/>JAVASCRIPT, PYTHON, JAVA"]
     P["CPython worker<br/>CPYTHON"]
     V["V8 worker<br/>JS"]
+    J ~~~ P ~~~ V
   end
-  L -.-> J & P & V
-  M <-->|"shared memory"| J & P & V
+  S -->|"asks for workers"| L
+  L -.->|"starts"| W
+  S <==>|"shared memory"| W
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef client fill:#f3f4f6,stroke:#6b7280,color:#000
+  class C client
+  class R,M host
+  class L infra
+  class J,P,V worker
+  style S fill:#3b82f61a,stroke:#1d4ed8
+  style W fill:#22c55e1f,stroke:#15803d
 ```
 
 - **A worker per session, account and worker kind.** A session gets a worker when it first calls a routine, for the
@@ -251,12 +269,24 @@ A routine's `LANGUAGE` picks the kind of worker that runs it; the DBA installs t
 Which to choose:
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart LR
   Q1{"Java, another<br/>language's code,<br/>or the helper<br/>library?"}
   Q1 -->|yes| JVM["JVM worker<br/>LANGUAGE JAVASCRIPT,<br/>PYTHON, JAVA<br/>hundreds of MB"]
   Q1 -->|no| Q2{"Which<br/>language?"}
   Q2 -->|Python| CPY["CPython worker<br/>LANGUAGE CPYTHON<br/>tens of MB"]
   Q2 -->|JavaScript| V8["V8 worker<br/>LANGUAGE JS<br/>tens of MB"]
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef client fill:#f3f4f6,stroke:#6b7280,color:#000
+  classDef question fill:#ffffff,stroke:#6b7280,color:#000
+  class Q1,Q2 question
+  class JVM,CPY,V8 worker
 ```
 
 A session that uses two kinds holds a worker of each. The status variable `mle_languages_supported` lists the

@@ -64,14 +64,35 @@ The image has all three kinds of MLE worker, and a routine's `LANGUAGE` chooses 
 language each (step 3 shows them).
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart LR
   C(["mysql client"]) -->|SQL| S
   subgraph D["the mysql container"]
-    S["mysqld with component_mle"] <--> L["mle_launcher"]
-    S <-->|"shared memory"| W1["JVM worker<br/>JAVASCRIPT, PYTHON, JAVA"]
-    S <--> W2["CPython worker<br/>CPYTHON"]
-    S <--> W3["V8 worker<br/>JS"]
+    S["mysqld with component_mle"] -->|"asks for workers"| L["mle_launcher"]
+    subgraph WS["workers"]
+      direction TB
+      W1["JVM worker<br/>JAVASCRIPT, PYTHON, JAVA"]
+      W2["CPython worker<br/>CPYTHON"]
+      W3["V8 worker<br/>JS"]
+      W1 ~~~ W2 ~~~ W3
+    end
+    L -.->|"starts"| WS
+    S <==>|"shared memory"| WS
   end
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef client fill:#f3f4f6,stroke:#6b7280,color:#000
+  class C client
+  class S host
+  class L infra
+  class W1,W2,W3 worker
+  style D fill:#6b72801a,stroke:#6b7280
+  style WS fill:#22c55e1f,stroke:#15803d
 ```
 
 Each session gets its own workers; they are separate processes, locked down, never inside mysqld.

@@ -9,6 +9,11 @@ library for exact or parallel work, JavaScript for text and JSON.
 ## What each language can reach
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
 flowchart LR
   subgraph JVM["JVM worker: one process"]
     direction LR
@@ -28,6 +33,16 @@ flowchart LR
   JVM -->|SQL| DB[("mysqld:<br/>CALL p(),<br/>SELECT f()")]
   CPW -->|SQL| DB
   V8W -->|SQL| DB
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef infra fill:#fef3c7,stroke:#b45309,color:#000
+  classDef client fill:#f3f4f6,stroke:#6b7280,color:#000
+  classDef lang fill:#ffffff,stroke:#15803d,color:#000
+  class JS,PYL,JC,NP,H,CP,NP2,VJ,NPM lang
+  class DB host
+  style JVM fill:#22c55e33,stroke:#15803d
+  style CPW fill:#22c55e33,stroke:#15803d
+  style V8W fill:#22c55e33,stroke:#15803d
 ```
 
 In the JVM worker the languages reach each other's code directly; the CPython and V8 workers reach other languages

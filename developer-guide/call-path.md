@@ -7,23 +7,41 @@ travel. Function names refer to `component_mle/`, `host/` and the JVM worker's J
 workers do the same in their own code ([The workers](worker.md)). `REVIEWING.md` in the code repository follows the
 same path with every function name.
 
-```text
- SELECT f(1)
-   │ stored program runtime (sp_head, Item_func_sp)
-   ▼
- component_lang_router ── init/parse/execute by the routine's language ──▶ component_mle
-   │                                                                       │ Routine::create, Session::parse
-   │                                                                       │ Session::execute
-   ▼                                                                       ▼
-                                                     Worker::call (host/worker.cc)
-                                                       │ PREPARE (once per worker and routine)
-                                                       │ CALL ──────────────▶ Dispatcher.call (worker)
-                                                       │                        │ Polyglot / JavaRoutines
-                                                       │ ◀──── SQL ─────────────┤ session.run_sql(...)
-                                                       │ SqlRunner (sql*.cc)    │
-                                                       │ ───── SQL_RESULT ────▶ │
-                                                       │ ◀──── RESULT ──────────┘
-                                                     Session::report, Routine::store_results
+```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart LR
+  Q(["SELECT f(1)"])
+  subgraph MY["mysqld"]
+    direction TB
+    SP["stored program runtime<br/>sp_head, Item_func_sp"]
+    RT["component_lang_router<br/>init, parse, execute<br/>by the routine's language"]
+    CM["component_mle<br/>Routine::create · Session::parse<br/>Session::execute"]
+    WC["Worker::call (host/worker.cc)<br/>PREPARE once per worker and routine,<br/>then CALL"]
+    SR["② SQL: SqlRunner (sql*.cc)<br/>in the caller's session"]
+    REP["④ RESULT: Session::report<br/>Routine::store_results"]
+    SP --> RT --> CM --> WC
+    WC --> SR & REP
+  end
+  subgraph WK["worker"]
+    direction TB
+    D["① CALL: Dispatcher.call<br/>Polyglot / JavaRoutines"]
+    RS["session.run_sql(...)<br/>③ gets SQL_RESULT"]
+    D --> RS
+  end
+  Q --> MY
+  MY <==>|"① CALL<br/>② SQL<br/>③ SQL_RESULT<br/>④ RESULT"| WK
+  classDef host fill:#dbeafe,stroke:#1d4ed8,color:#000
+  classDef worker fill:#dcfce7,stroke:#15803d,color:#000
+  classDef client fill:#f3f4f6,stroke:#6b7280,color:#000
+  class SP,RT,CM,WC,SR,REP host
+  class D,RS worker
+  class Q client
+  style MY fill:#3b82f61a,stroke:#1d4ed8
+  style WK fill:#22c55e1f,stroke:#15803d
 ```
 
 ## CREATE: the router and the services
@@ -43,6 +61,32 @@ same path with every function name.
   the session's worker of the language's kind, so syntax errors fail `CREATE`. At `CREATE` the server doesn't tell
   the definer yet, so the code is checked in the worker of the account in force. With `check` set (CREATE only),
   the worker also reports names that are never defined (Python); the server turns those lines into warnings.
+
+The same steps as a sequence:
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  box rgba(59, 130, 246, 0.1) mysqld
+  participant S as server<br/>(stored programs)
+  participant R as component_lang_router
+  participant M as component_mle
+  end
+  box rgba(34, 197, 94, 0.12) worker process
+  participant W as worker of the language's kind
+  end
+  C->>S: CREATE FUNCTION f ... LANGUAGE PYTHON
+  S->>R: external program services
+  R->>M: supports_language? (each component)
+  M-->>R: yes
+  Note over R: picks one (lang_router.language_map),<br/>remembers it for the routine handle
+  R->>M: init → Routine::create (PrepareMsg)
+  R->>M: parse → Session::parse
+  M->>W: PREPARE, with check set
+  W-->>M: RESULT: OK, a syntax error, or names never defined
+  M-->>S: OK, the error, or warnings
+  S-->>C: CREATE succeeds or fails
+```
 
 ## The call
 
@@ -73,10 +117,14 @@ The same call as a sequence, in the JVM worker, with one statement from the rout
 ```mermaid
 sequenceDiagram
   participant C as Client
-  participant S as mysqld<br/>(stored programs, router)
+  box rgba(59, 130, 246, 0.1) mysqld
+  participant S as server<br/>(stored programs, router)
   participant M as component_mle<br/>Session / SqlRunner
   participant H as host library<br/>mle::Worker
+  end
+  box rgba(34, 197, 94, 0.12) worker process
   participant W as JVM worker<br/>Mailbox → Dispatcher → Polyglot
+  end
   C->>S: SELECT f(1)
   S->>M: execute → Session::execute
   M->>H: prepared_worker (worker_for, prepare_in)
@@ -99,6 +147,28 @@ sequenceDiagram
 
 While the host waits for a `RESULT`, the worker may send `SQL` instead (the routine called `session.run_sql`); the
 host serves it inside the same call (`Worker::serve_sql` → `CallHooks` → `SqlRunner`):
+
+```mermaid
+sequenceDiagram
+  box rgba(34, 197, 94, 0.12) worker process
+  participant W as routine<br/>session.run_sql
+  end
+  box rgba(59, 130, 246, 0.1) mysqld
+  participant H as host<br/>Worker::serve_sql, SqlRunner
+  participant S as statement services<br/>(the caller's session)
+  end
+  participant W2 as worker of the called routine<br/>(this one or another)
+  W->>H: SQL EXECUTE "SELECT ..."
+  H->>S: execute, without a cursor
+  S-->>H: buffered result (up to mle.sql_result_max)
+  H->>W: SQL_RESULT ROWS: first batch, row count, warnings
+  W->>H: SQL FETCH (the routine reads on)
+  H->>W: SQL_RESULT ROWS: next batch (mle.sql_chunk_rows)
+  W->>H: SQL EXECUTE "CALL q()"
+  H->>W2: CALL q at depth + 1
+  W2->>H: RESULT
+  H->>W: SQL_RESULT OK
+```
 
 - **`SqlRunner`** (`sql.h`, `sql*.cc`) runs it through the server's statement services in the caller's session
   (`mysql_stmt_execute_direct` for text without parameters; prepare, bind and execute otherwise, without a cursor:
@@ -138,6 +208,29 @@ host serves it inside the same call (`Worker::serve_sql` → `CallHooks` → `Sq
 | a protocol violation | 6111 (internal error), the details in the error log; the worker is dropped |
 
 ## KILL
+
+```mermaid
+sequenceDiagram
+  participant K as KILL QUERY or<br/>MAX_EXECUTION_TIME
+  box rgba(59, 130, 246, 0.1) mysqld
+  participant H as host wait loop<br/>Worker::call
+  end
+  box rgba(34, 197, 94, 0.12) worker process
+  participant C as control thread
+  participant R as serving thread<br/>(the routine)
+  end
+  H->>R: CALL (mailbox)
+  K->>H: THD kill handler (KillGuard)<br/>or the kill state, polled
+  H-)C: INTERRUPT(seq), control socket (Worker::interrupt)
+  C->>R: Context.interrupt, Thread.interrupt,<br/>KeyboardInterrupt or TerminateExecution
+  alt the routine stops
+    R->>H: RESULT INTERRUPTED
+    Note over H: the call fails with the server's KILL error
+  else no answer after mle.interrupt_grace_ms
+    H--xR: the worker is killed (pidfd)
+    Note over H: the call fails, the worker is dropped
+  end
+```
 
 - The host's wait loop polls the session's kill state at every bounded sleep. Once a request waits long or runs
   SQL, `KillGuard` installs a THD kill handler (`Session::install_kill_handler`), so that `KILL` (or
